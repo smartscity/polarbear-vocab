@@ -2,6 +2,7 @@ mod builtin_listening;
 mod commands;
 mod desktop_integration;
 mod local_path;
+mod reading_bridge;
 mod state;
 
 use std::path::PathBuf;
@@ -24,11 +25,16 @@ pub fn run() {
                 eprintln!("automatic backup failed: {error}");
             }
             app.manage(runtime);
+            reading_bridge::start(app);
             desktop_integration::setup(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_app_info,
+            commands::lookup_reading_word,
+            commands::list_reading_sources,
+            commands::resolve_reading_source,
+            commands::open_reading_source,
             commands::list_articles,
             commands::import_article,
             commands::save_article_translation,

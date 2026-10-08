@@ -1,0 +1,6 @@
+.reading-sources { margin-block: 12px; overflow-wrap: anywhere; }
+.reading-sources summary { cursor: pointer; padding-block: 8px; }
+.reading-source { padding-block: 12px; border-bottom: 1px solid currentColor; }
+.reading-source blockquote { margin: 8px 0; padding-inline-start: 12px; border-inline-start: 2px solid currentColor; }
+.reading-source form { display: grid; gap: 8px; margin-block: 12px; }
+.reading-source button { white-space: normal; text-align: start; }

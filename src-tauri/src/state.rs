@@ -1,3 +1,4 @@
+use polarbear_vocab_application::{ReadingRepository, ReadingService};
 use std::sync::Arc;
 
 use polarbear_vocab_application::{
@@ -12,6 +13,7 @@ use polarbear_vocab_speech::NativeSpeech;
 use polarbear_vocab_storage_sqlite::{DatabasePaths, SqliteStore};
 
 pub struct AppRuntime {
+    pub reading: ReadingService,
     pub app: AppService,
     pub articles: ArticleService,
     pub backup: BackupService,
@@ -40,11 +42,16 @@ impl AppRuntime {
         let settings_repository: Arc<dyn SettingsPort> = store.clone();
         let article_repository: Arc<dyn ArticleRepository> = store.clone();
         let lexicon_repository: Arc<dyn LexiconRepository> = store.clone();
+        let reading_repository: Arc<dyn ReadingRepository> = store.clone();
         let backup_repository: Arc<dyn BackupRepository> = store.clone();
         let sync_repository: Arc<dyn SyncRepository> = store.clone();
         let csv_import: Arc<dyn CsvImportPort> = Arc::new(CsvDatasetImporter);
         let speech: Arc<dyn SpeechPort> = Arc::new(NativeSpeech::new()?);
         Ok(Self {
+            reading: ReadingService::new(
+                reading_repository,
+                LexiconService::new(lexicon_repository.clone()),
+            ),
             app: AppService::new(),
             articles: ArticleService::new(article_repository),
             backup: BackupService::new(backup_repository),

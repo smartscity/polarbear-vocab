@@ -1,4 +1,12 @@
 {
+  "reading.sources": "阅读来源",
+  "reading.pending": "待补充",
+  "reading.empty": "暂无阅读来源。",
+  "reading.failed": "未能完成操作，请重试。",
+  "reading.openFailed": "来源文件可能已移动，或 Polarbear Desktop 不可用。保存的原句仍会保留。",
+  "reading.refresh": "刷新",
+  "reading.openSource": "在 Polarbear 中打开文章",
+  "reading.lookup": "查找词典条目，补充这个收藏词",
   "app.name": "Polarbear Vocab",
   "app.knowledgeModule": "Polarbear Lexicon",
   "app.tagline": "离线词汇学习，按自己的节奏",

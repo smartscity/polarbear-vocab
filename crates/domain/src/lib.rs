@@ -1,4 +1,6 @@
 use serde::{Deserialize, Serialize};
+mod reading;
+pub use reading::{ReadingCapture, ReadingRecord};
 
 pub const PRODUCT_NAME: &str = "Polarbear Vocab";
 pub const KNOWLEDGE_MODULE_NAME: &str = "Polarbear Lexicon";

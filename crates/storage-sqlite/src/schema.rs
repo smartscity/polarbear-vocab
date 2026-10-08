@@ -7,7 +7,16 @@ pub fn initialize_user_schema(connection: &mut Connection) -> rusqlite::Result<(
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         );
-        INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('version', '7');
+        INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('version', '8');
+
+        CREATE TABLE IF NOT EXISTS reading_capture (
+            id TEXT PRIMARY KEY,
+            request_id TEXT NOT NULL UNIQUE,
+            fingerprint TEXT NOT NULL UNIQUE,
+            sense_uid TEXT,
+            payload TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_reading_capture_sense ON reading_capture(sense_uid);
 
         CREATE TABLE IF NOT EXISTS article (
             id TEXT PRIMARY KEY,
@@ -143,7 +152,7 @@ pub fn initialize_user_schema(connection: &mut Connection) -> rusqlite::Result<(
         bootstrap_sync_changes(connection)?;
     }
     connection.execute(
-        "INSERT INTO schema_meta(key, value) VALUES ('version', '7')
+        "INSERT INTO schema_meta(key, value) VALUES ('version', '8')
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         [],
     )?;

@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use polarbear_vocab_application::{BackupRepository, DatasetRepository, SettingsPort};
+use polarbear_vocab_application::{
+    BackupRepository, DatasetRepository, ReadingRepository, SettingsPort,
+};
 use polarbear_vocab_domain::SettingsDto;
 use polarbear_vocab_storage_sqlite::{DatabasePaths, SqliteStore};
 use rusqlite::Connection;
@@ -11,6 +13,18 @@ fn backup_round_trip_restores_both_databases_and_keeps_a_safety_copy() {
     let fixture = Fixture::new();
     let store = fixture.store();
     let original = store.create_dataset("Original").unwrap();
+    let source = store
+        .save_capture(&polarbear_vocab_domain::ReadingCapture {
+            request_id: "backup-reading".into(),
+            selected_text: "resilient".into(),
+            sense_uid: None,
+            sentence: "A resilient system.".into(),
+            title: "Article".into(),
+            file_path: None,
+            heading: String::new(),
+            line: None,
+        })
+        .unwrap();
     let settings = SettingsDto {
         ui_theme: "dark".to_owned(),
         ..SettingsDto::default()
@@ -37,6 +51,7 @@ fn backup_round_trip_restores_both_databases_and_keeps_a_safety_copy() {
 
     assert!(status.last_backup_at.is_some());
     assert_eq!(store.get_settings().unwrap(), settings);
+    assert_eq!(store.list_captures(None).unwrap(), vec![source]);
     let datasets = polarbear_vocab_application::HomeQueryPort::list_datasets(&store).unwrap();
     assert_eq!(
         datasets

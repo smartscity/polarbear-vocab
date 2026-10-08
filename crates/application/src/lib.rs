@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
 mod content_services;
+mod reading;
+pub use reading::{ReadingRepository, ReadingService};
 mod settings_speech;
 pub use content_services::{ArticleService, BackupService, LexiconService, SyncService};
 pub use settings_speech::{SettingsService, SpeechUseCase};

@@ -5,6 +5,8 @@ use polarbear_vocab_domain::{
     SyncExportResultDto, SyncImportResultDto, SyncStatusDto, WrongWordDto,
 };
 use tauri::State;
+mod reading;
+pub use reading::*;
 
 use crate::{desktop_integration, local_path, state::AppRuntime};
 

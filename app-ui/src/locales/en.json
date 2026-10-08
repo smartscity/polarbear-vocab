@@ -1,4 +1,12 @@
 {
+  "reading.sources": "Reading sources",
+  "reading.pending": "Saved for later",
+  "reading.empty": "No reading sources yet.",
+  "reading.failed": "Could not complete this action. Please retry.",
+  "reading.openFailed": "The source may have moved or Polarbear Desktop is unavailable. Your saved sentence is still here.",
+  "reading.refresh": "Refresh",
+  "reading.openSource": "Open article in Polarbear",
+  "reading.lookup": "Find a dictionary entry to complete this saved term",
   "app.name": "Polarbear Vocab",
   "app.knowledgeModule": "Polarbear Lexicon",
   "app.tagline": "Offline vocabulary, at your pace",

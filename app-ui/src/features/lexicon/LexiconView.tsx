@@ -5,6 +5,8 @@ import { PageHeader } from "../../design-system/components/PageHeader";
 import { Button } from "../../design-system/primitives/Button";
 import type { LexiconEntry } from "../../lib/commands";
 import { useI18n } from "../../lib/i18n";
+import { ReadingSources } from "./ReadingSources";
+import "./reading-sources.css";
 
 interface LexiconViewProps {
   busy: boolean;
@@ -27,6 +29,7 @@ export function LexiconView(props: LexiconViewProps) {
   return (
     <section className="lexicon-page">
       <PageHeader eyebrow={t("app.knowledgeModule")} title={t("lexicon.title")} />
+      <ReadingSources />
       <form className="lexicon-search" onSubmit={submit} role="search">
         <input
           aria-label={t("lexicon.search")}
@@ -102,6 +105,7 @@ function LexiconCard(props: {
         </Button>
         <Button onClick={() => props.onPractice(entry.senseUid)} variant="primary">{t("lexicon.practice")}</Button>
       </footer>
+      <ReadingSources senseUid={entry.senseUid} />
     </article>
   );
 }

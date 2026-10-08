@@ -10,6 +10,7 @@ mod lexicon_adapter;
 mod lexicon_search;
 mod mistakes;
 mod read_model;
+mod reading;
 mod schema;
 mod seed_upgrade;
 mod session_random;
@@ -261,7 +262,7 @@ fn prepare_user_connection(connection: &mut Connection) -> Result<(), Applicatio
             .map_err(database_error)?;
         if let Some(version) = version {
             let number = version.parse::<u32>().unwrap_or_default();
-            if number == 0 || number > 7 {
+            if number == 0 || number > 8 {
                 return Err(ApplicationError::Infrastructure(format!(
                     "unsupported user database schema {version}"
                 )));
