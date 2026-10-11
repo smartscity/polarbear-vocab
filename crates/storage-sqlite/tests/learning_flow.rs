@@ -1,7 +1,58 @@
+use polarbear_vocab_application::ReadingRepository;
 use polarbear_vocab_application::{
     HomeQueryPort, LexiconRepository, MistakeQueryPort, SettingsPort, StudyPort,
 };
 use polarbear_vocab_domain::{CollectionSpec, SettingsDto};
+
+#[test]
+fn notebook_practice_reuses_history_and_removal_does_not_erase_answers() {
+    let fixture = Fixture::new();
+    let store = fixture.store();
+    store.add_to_my_vocabulary("word1.n.01").unwrap();
+    Connection::open(fixture.user_path())
+        .unwrap()
+        .execute(
+            "INSERT INTO my_vocabulary VALUES ('unavailable-dictionary-sense', 0)",
+            [],
+        )
+        .unwrap();
+    let session = store
+        .start_collection(&CollectionSpec::MyVocabulary, Some(20))
+        .unwrap();
+    assert_eq!(session.total_count, 1);
+    let question = store
+        .next_question(&session.collection_id)
+        .unwrap()
+        .unwrap();
+    let correct = question
+        .options
+        .iter()
+        .find(|option| option.sense_uid == question.sense_uid)
+        .unwrap();
+    store
+        .submit_answer(
+            &session.collection_id,
+            &question.question_id,
+            &correct.option_id,
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        store.list_vocabulary(0).unwrap().items[0]
+            .entry
+            .as_ref()
+            .unwrap()
+            .attempt_count,
+        1
+    );
+    store.remove_from_my_vocabulary("word1.n.01").unwrap();
+    assert_eq!(store.list_vocabulary(0).unwrap().total, 1);
+    let count: u32 = Connection::open(fixture.user_path())
+        .unwrap()
+        .query_row("SELECT count(*) FROM review_event", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 1);
+}
 use polarbear_vocab_storage_sqlite::{DatabasePaths, SqliteStore};
 use rusqlite::{Connection, params};
 use tempfile::TempDir;

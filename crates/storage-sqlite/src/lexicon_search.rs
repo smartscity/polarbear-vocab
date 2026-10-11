@@ -79,6 +79,22 @@ impl LexiconRepository for SqliteStore {
 }
 
 impl SqliteStore {
+    pub(crate) fn available_vocabulary_uids(
+        &self,
+        content: &Connection,
+    ) -> Result<Vec<String>, ApplicationError> {
+        let mut statement = content
+            .prepare("SELECT 1 FROM sense WHERE uid = ?1")
+            .map_err(database_error)?;
+        let mut available = Vec::new();
+        for uid in self.my_vocabulary_uids()? {
+            if statement.exists([&uid]).map_err(database_error)? {
+                available.push(uid);
+            }
+        }
+        Ok(available)
+    }
+
     pub(crate) fn my_vocabulary_uids(&self) -> Result<Vec<String>, ApplicationError> {
         let user = self.user()?;
         let mut statement = user
@@ -176,4 +192,34 @@ fn escape_like(value: &str) -> String {
         .replace('\\', "\\\\")
         .replace('%', "\\%")
         .replace('_', "\\_")
+}
+
+pub(super) fn vocabulary_entry(
+    content: &Connection,
+    user: &Connection,
+    uid: &str,
+) -> rusqlite::Result<Option<LexiconEntryDto>> {
+    let entry = content
+        .query_row(
+            "SELECT s.uid, w.lemma, COALESCE(p.ipa, ''), s.pos, s.zh_gloss,
+                COALESCE(e.sentence_en, '')
+         FROM sense s JOIN word w ON w.id = s.word_id
+         LEFT JOIN pronunciation p ON p.sense_id = s.id AND p.accent = 'en-US'
+         LEFT JOIN example e ON e.sense_id = s.id AND e.is_primary = 1
+         WHERE s.uid = ?1",
+            [uid],
+            |row| {
+                Ok(ContentEntry {
+                    sense_uid: row.get(0)?,
+                    lemma: row.get(1)?,
+                    ipa: row.get(2)?,
+                    part_of_speech: row.get(3)?,
+                    zh_gloss: row.get(4)?,
+                    example_en: row.get(5)?,
+                    dataset_names: Vec::new(),
+                })
+            },
+        )
+        .optional()?;
+    entry.map(|entry| enrich_entry(user, entry)).transpose()
 }

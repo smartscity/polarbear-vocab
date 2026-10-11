@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { DatasetsView } from "./features/datasets/DatasetsView";
 import { HomeView } from "./features/home/HomeView";
@@ -26,13 +26,17 @@ export function App() {
   const data = useAppData();
   const [screen, setScreen] = useState<Screen>("home");
   const [sessionCollection, setSessionCollection] = useState<SessionCollection>("unseen");
+  const studyReturnScreen = useRef<NavScreen>("home");
   const showMistakesScreen = useCallback(() => setScreen("mistakes"), []);
-  const showStudyScreen = useCallback(() => setScreen("study"), []);
+  const showStudyScreen = useCallback(() => {
+    if (screen !== "study") studyReturnScreen.current = screen === "datasets" ? "datasets" : "home";
+    setScreen("study");
+  }, [screen]);
   const mistakes = useMistakeFlow(data.selectedDatasetId, data.reportError, showMistakesScreen);
   const listening = useListeningFlow(data.reportError);
   const lexicon = useLexiconSearch(data.reportError);
   const exitStudy = useCallback(async () => {
-    setScreen("home");
+    setScreen(studyReturnScreen.current);
     if (data.selectedDatasetId) {
       await data.refreshHome(data.selectedDatasetId).catch(data.reportError);
     }
@@ -113,6 +117,7 @@ function ScreenView(props: ScreenViewProps) {
     return (
       <DatasetsView
         datasets={props.data.datasets}
+        onPracticeVocabulary={() => props.study.begin({ type: "myVocabulary" }, 20)}
         onChanged={props.data.refreshDatasets}
         onError={props.data.reportError}
         onSelect={(datasetId) => void props.data.changeDataset(datasetId)}
@@ -183,7 +188,7 @@ function ScreenView(props: ScreenViewProps) {
         question={props.study.question}
         result={props.study.result}
         summary={props.study.summary}
-        title={props.currentDataset?.name ?? t("home.dataset")}
+        title={props.study.collectionType === "my_vocabulary" ? t("vocabulary.title") : props.currentDataset?.name ?? t("home.dataset")}
       />
     );
   }

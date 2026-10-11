@@ -75,6 +75,26 @@ test("listening exposes every offline voice style", async ({ page }) => {
   ]);
 });
 
+test("vocabulary notebook opens sources and removes membership", async ({ page }) => {
+  await openStory(page, "dataset-list");
+  await page.locator(".vocabulary-row summary").click();
+  await expect(page.locator(".reading-source blockquote")).toHaveText("Small teams are often surprisingly resilient.");
+  await page.getByRole("button", { name: "Remove from My Vocabulary", exact: true }).click();
+  await expect(page.locator(".vocabulary-row")).toHaveCount(0);
+  await expect(page.getByText("No saved words yet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeDisabled();
+});
+
+test("vocabulary notebook supports Chinese on compact screens", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "language", { get: () => "zh-CN" }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openStory(page, "dataset-list");
+  await expect(page.getByRole("heading", { name: "我的生词本" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "移出我的词汇", exact: true })).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
 test("listening switches between service and developer interview scenes", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openStory(page, "listening");
@@ -115,6 +135,8 @@ async function waitForDarkThemePaint(page: import("@playwright/test").Page) {
 async function openStory(page: import("@playwright/test").Page, story: string) {
   await page.goto(`/iframe.html?id=screens--${story}&viewMode=story`);
   await page.locator("#storybook-root > *").first().waitFor();
+  if (story === "dataset-list") await expect(page.locator(".vocabulary-row")).toHaveCount(1);
+  if (story === "dataset-detail") await page.locator('[data-dataset-id="core"] .dataset-select').click();
   await page.evaluate(() => document.fonts.ready);
 }
 

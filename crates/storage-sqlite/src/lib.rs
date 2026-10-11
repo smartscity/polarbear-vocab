@@ -23,6 +23,7 @@ mod sync_models;
 mod sync_peer;
 mod sync_user;
 mod vocabulary_dataset;
+mod vocabulary_notebook;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};

@@ -20,3 +20,21 @@ pub struct ReadingRecord {
     pub capture: ReadingCapture,
     pub created_at: String,
 }
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VocabularyItem {
+    pub sense_uid: String,
+    pub added_at: i64,
+    pub entry: Option<crate::LexiconEntryDto>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VocabularyPage {
+    pub items: Vec<VocabularyItem>,
+    pub total: u32,
+    pub offset: u32,
+    pub page_size: u32,
+    pub has_more: bool,
+}

@@ -62,6 +62,39 @@ sentence positioning; source relocation and cross-device source sync are deferre
 Suffix candidate lookup is not a morphological engine and cannot invent definitions.
 The existing Services/listening selection workflows remain separate entry points.
 
+## Live vocabulary notebook
+
+The Datasets screen includes a built-in **My Vocabulary Notebook**, selected when
+the screen opens. It is a live view of `my_vocabulary`, not a stored dataset or a
+copy of dictionary content. Existing members appear without migration, including
+words saved by Desktop, article reading, Services, or the Lexicon.
+
+`list_my_vocabulary(offset)` calls `ReadingService::vocabulary` and returns
+`VocabularyPage { items, total, offset, pageSize, hasMore }`. Each item contains
+`senseUid`, `addedAt` (UTC Unix milliseconds), and an optional `LexiconEntryDto`.
+Pages contain at most 50 entries ordered by descending addition time, then stable
+sense UID. An out-of-range offset is clamped to the last page. Missing dictionary
+entries remain visible and removable, but are skipped by new practice sessions;
+source captures and history are not deleted.
+
+The UI offers pronunciation, saved source sentences, membership removal, and a
+20-word session using the existing `CollectionSpec::MyVocabulary`. New sessions
+resolve current membership; sessions already in progress retain their existing
+snapshot. Removing membership never deletes dictionary entries, reading captures,
+or append-only answer history. Unresolved captures remain in **Saved for later**;
+explicit sense assignment refreshes the notebook and enables ordinary practice.
+
+A successful bridge save emits the payload-free Tauri `vocabulary-changed` event
+after persistence. The notebook refreshes on this event, focus/visibility return,
+and explicit refresh. Stale requests cannot overwrite newer results, and listeners
+are disposed with the screen. Other existing in-app entry points appear upon
+returning to the notebook. No database schema or Desktop bridge request changes
+are needed. No client accesses database files.
+
+**Create Vocabulary Snapshot** retains the previous opt-in dataset operation. It
+creates a fixed collection for separate practice and never auto-updates. The normal
+save/view/practice workflow does not need this command.
+
 ## Verification
 
 Cover exact phrases, dictionary-validated suffixes, multiple senses, unknown terms,

@@ -134,6 +134,19 @@ Selecting an English word in an article performs a local Lexicon lookup. The res
 
 English-to-Chinese translation runs in the WebView with Bergamot. The compressed language model is bundled under `app-ui/public/models/en-zh`; translation requires no network, and article text never leaves the device. The translated Markdown is stored in `user.db`. Wide readers show English and Chinese side by side; compact iPhone readers stack them vertically. English, Chinese, or the bilingual document can be copied independently.
 
+### Live vocabulary notebook
+
+Datasets must expose a built-in **My Vocabulary Notebook** backed by current user
+membership, not a periodically regenerated dataset. Existing and newly captured
+words appear automatically, with paginated browsing, local pronunciation, saved
+reading sources, membership removal, and direct practice through the existing
+MyVocabulary collection. Unknown terms remain explicitly pending until the user
+chooses a dictionary sense. Removal must preserve sources and answer history.
+The optional **Create Vocabulary Snapshot** action produces a fixed dataset and
+is not required for normal notebook use. No new database schema, scheduler, remote
+service, or direct database access from Desktop is introduced. See
+`docs/desktop-reading-bridge.md` for the API, refresh, and compatibility contract.
+
 ## 8. Lexicon search
 
 Search is a prefix lookup over local `word` and `sense` records; exact matches rank first. SQL wildcard characters are escaped. Each result includes IPA, part of speech, Chinese gloss, primary example, dataset memberships, answered/correct/wrong counts, My Vocabulary state, and direct Practice.

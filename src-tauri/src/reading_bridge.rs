@@ -135,7 +135,15 @@ mod local {
             json!({"error": "invalidInput"})
         } else {
             match serde_json::from_slice::<Request>(&bytes) {
-                Ok(request) => handle(&app.state::<AppRuntime>(), request),
+                Ok(request) => {
+                    let saving = matches!(&request.operation, Operation::Save { .. });
+                    let reply = handle(&app.state::<AppRuntime>(), request);
+                    if saving && reply.get("result").is_some() {
+                        use tauri::Emitter;
+                        let _ = app.emit("vocabulary-changed", ());
+                    }
+                    reply
+                }
                 Err(_) => json!({"error": "invalidInput"}),
             }
         };

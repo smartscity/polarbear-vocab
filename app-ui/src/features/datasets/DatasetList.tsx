@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 
 import type { DatasetSummary } from "../../lib/commands";
 import { useI18n } from "../../lib/i18n";
 
 interface DatasetListProps {
+  leadingItem?: ReactNode;
   busy: boolean;
   datasets: DatasetSummary[];
   onReorder: (datasetIds: string[]) => Promise<void>;
@@ -16,6 +17,7 @@ export function DatasetList(props: DatasetListProps) {
   const reorder = useDatasetReordering(props);
   return (
     <div className="dataset-list">
+      {props.leadingItem}
       {reorder.ordered.map((dataset) => (
         <DatasetListItem
           busy={props.busy}

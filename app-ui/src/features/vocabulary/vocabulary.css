@@ -1,0 +1,12 @@
+.vocabulary-notebook { min-width: 0; padding: var(--pb-space-5); overflow-wrap: anywhere; }
+.vocabulary-notebook > header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--pb-space-3); }
+.vocabulary-notebook h2 { margin: 0; font-size: 1.3rem; }
+.vocabulary-notebook p { margin-block: var(--pb-space-2); }
+.vocabulary-actions { display: flex; flex-wrap: wrap; gap: var(--pb-space-2); }
+.vocabulary-list { list-style: none; padding: 0; margin: var(--pb-space-4) 0; }
+.vocabulary-row { padding-block: var(--pb-space-4); border-block-start: 1px solid var(--pb-border); }
+.vocabulary-word { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--pb-space-2); }
+.vocabulary-word span, .vocabulary-word time { font-size: 0.85rem; color: var(--pb-text-muted); }
+.vocabulary-word time { margin-inline-start: auto; }
+.vocabulary-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pb-space-2); }
+.vocabulary-notebook button { white-space: normal; }

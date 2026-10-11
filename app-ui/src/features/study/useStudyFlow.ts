@@ -159,5 +159,5 @@ export function useStudyFlow(options: StudyFlowOptions) {
     await begin({ type: "custom", senseUids: wrongSenseUids });
   }, [begin, session, wrongSenseUids]);
 
-  return { advance, answer, begin, complete, exit, practiceMistakes, question, result, resumableSession, resume, summary };
+  return { advance, answer, begin, collectionType: session?.collectionType, complete, exit, practiceMistakes, question, result, resumableSession, resume, summary };
 }

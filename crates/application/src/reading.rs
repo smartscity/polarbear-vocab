@@ -1,8 +1,9 @@
 use crate::{ApplicationError, LexiconService};
-use polarbear_vocab_domain::{LexiconEntryDto, ReadingCapture, ReadingRecord};
+use polarbear_vocab_domain::{LexiconEntryDto, ReadingCapture, ReadingRecord, VocabularyPage};
 use std::sync::Arc;
 
 pub trait ReadingRepository: Send + Sync {
+    fn list_vocabulary(&self, offset: u32) -> Result<VocabularyPage, ApplicationError>;
     fn save_capture(&self, capture: &ReadingCapture) -> Result<ReadingRecord, ApplicationError>;
     fn list_captures(
         &self,
@@ -18,6 +19,10 @@ pub struct ReadingService {
 }
 
 impl ReadingService {
+    pub fn vocabulary(&self, offset: u32) -> Result<VocabularyPage, ApplicationError> {
+        self.repository.list_vocabulary(offset)
+    }
+
     pub fn new(repository: Arc<dyn ReadingRepository>, lexicon: LexiconService) -> Self {
         Self {
             repository,

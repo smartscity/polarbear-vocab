@@ -1,4 +1,4 @@
-import type { FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 
 import { EmptyState } from "../../design-system/components/EmptyState";
 import { PageHeader } from "../../design-system/components/PageHeader";
@@ -10,6 +10,7 @@ import { useI18n } from "../../lib/i18n";
 import { ImportPreview } from "./ImportPreview";
 import { DatasetList } from "./DatasetList";
 import { useDatasetController } from "./useDatasetController";
+import { VocabularyNotebook } from "../vocabulary/VocabularyNotebook";
 
 interface DatasetsViewProps {
   datasets: DatasetSummary[];
@@ -18,12 +19,15 @@ interface DatasetsViewProps {
   onChanged: (preferredDatasetId?: string) => Promise<void>;
   onStart: (datasetId: string) => void;
   onError: (error: unknown) => void;
+  onPracticeVocabulary: () => Promise<void>;
 }
 
 export function DatasetsView(props: DatasetsViewProps) {
   const { t } = useI18n();
+  const [showVocabulary, setShowVocabulary] = useState(true);
   const controller = useDatasetController({
     ...props,
+    onChanged: async (id) => { await props.onChanged(id); setShowVocabulary(false); },
     csvLabel: t("dataset.csvFormat"),
     successMessage: (count) => t("dataset.csvSuccess", { count }),
     exportMessage: (count) => t("dataset.csvExported", { count }),
@@ -41,8 +45,10 @@ export function DatasetsView(props: DatasetsViewProps) {
         <ProgressStatus label={t(`dataset.importStatus.${controller.importPhase}`)} />
       ) : null}
       <div className="dataset-layout">
-        <DatasetList busy={controller.busy} datasets={props.datasets} onReorder={controller.reorder} onSelect={props.onSelect} selectedId={props.selectedDatasetId} />
-        {controller.selected ? <DatasetDetail busy={controller.busy} dataset={controller.selected} importPhase={controller.importPhase} notice={controller.notice} onDelete={() => controller.setDeleteOpen(true)} onExport={controller.exportCsv} onImport={controller.chooseCsv} onRename={controller.beginRename} onStart={props.onStart} /> : <EmptyState>{t("dataset.select")}</EmptyState>}
+        <DatasetList busy={controller.busy} datasets={props.datasets} onReorder={controller.reorder}
+          onSelect={(id) => { setShowVocabulary(false); props.onSelect(id); }} selectedId={showVocabulary ? "" : props.selectedDatasetId}
+          leadingItem={<div className="dataset-list-item" data-active={showVocabulary}><button className="dataset-select" type="button" aria-pressed={showVocabulary} onClick={() => setShowVocabulary(true)}>{t("vocabulary.title")}</button></div>} />
+        {showVocabulary ? <VocabularyNotebook onPractice={props.onPracticeVocabulary} /> : controller.selected ? <DatasetDetail busy={controller.busy} dataset={controller.selected} importPhase={controller.importPhase} notice={controller.notice} onDelete={() => controller.setDeleteOpen(true)} onExport={controller.exportCsv} onImport={controller.chooseCsv} onRename={controller.beginRename} onStart={props.onStart} /> : <EmptyState>{t("dataset.select")}</EmptyState>}
       </div>
       {controller.pendingImport ? <ImportPreview busy={controller.busy} importing={controller.importPhase === "importing"} onCancel={() => controller.setPendingImport(null)} onConfirm={controller.confirmImport} onStrategyChange={controller.setImportStrategy} pending={controller.pendingImport} strategy={controller.importStrategy} /> : null}
       <RenameDialog controller={controller} />

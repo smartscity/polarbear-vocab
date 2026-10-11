@@ -248,7 +248,7 @@ impl SqliteStore {
                 }
                 None => match spec {
                     CollectionSpec::Custom { sense_uids } => sense_uids.clone(),
-                    CollectionSpec::MyVocabulary => self.my_vocabulary_uids()?,
+                    CollectionSpec::MyVocabulary => self.available_vocabulary_uids(&content)?,
                     _ => read_model::all_sense_uids(&content).map_err(database_error)?,
                 },
             }

@@ -32,6 +32,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_app_info,
             commands::lookup_reading_word,
+            commands::list_my_vocabulary,
             commands::list_reading_sources,
             commands::resolve_reading_source,
             commands::open_reading_source,

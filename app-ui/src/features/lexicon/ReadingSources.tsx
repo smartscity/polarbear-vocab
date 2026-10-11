@@ -1,28 +1,35 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../design-system/primitives/Button";
 import { useI18n } from "../../lib/i18n";
 import type { LexiconEntry } from "../../lib/commands";
 import { listReadingSources, lookupReadingWord, openReadingSource, resolveReadingSource, type ReadingRecord } from "./readingCommands";
 
-export function ReadingSources({ senseUid = null }: { senseUid?: string | null }) {
+export function ReadingSources({ senseUid = null, onResolved, refreshKey }: { senseUid?: string | null; onResolved?: () => void; refreshKey?: unknown }) {
   const { t } = useI18n();
   const [records, setRecords] = useState<ReadingRecord[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const refresh = async () => {
+  const details = useRef<HTMLDetailsElement>(null);
+  const revision = useRef(0);
+  const refresh = useCallback(async () => {
+    const current = ++revision.current;
     setBusy(true); setError(false);
-    try { setRecords(await listReadingSources(senseUid)); }
-    catch { setError(true); }
-    finally { setBusy(false); }
-  };
-  return <details className="reading-sources" onToggle={(event) => {
+    try { const next = await listReadingSources(senseUid); if (current === revision.current) setRecords(next); }
+    catch { if (current === revision.current) setError(true); }
+    finally { if (current === revision.current) setBusy(false); }
+  }, [senseUid]);
+  useEffect(() => {
+    if (details.current?.open) void refresh();
+    return () => { ++revision.current; };
+  }, [refresh, refreshKey]);
+  return <details ref={details} className="reading-sources" onToggle={(event) => {
     if (event.currentTarget.open) void refresh();
   }}>
     <summary>{t(senseUid ? "reading.sources" : "reading.pending")}</summary>
     {busy ? <p role="status">{t("common.loading")}</p> : <>
       {error ? <p role="alert">{t("reading.failed")}</p>
         : records.length === 0 ? <p>{t("reading.empty")}</p>
-          : records.map((record) => <ReadingSource key={record.id} record={record} onResolved={() => void refresh()} />)}
+          : records.map((record) => <ReadingSource key={record.id} record={record} onResolved={() => { void refresh(); onResolved?.(); }} />)}
       <Button onClick={() => void refresh()}>{t("reading.refresh")}</Button>
     </>}
   </details>;

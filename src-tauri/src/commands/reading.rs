@@ -3,6 +3,17 @@ use polarbear_vocab_domain::{LexiconEntryDto, ReadingRecord};
 use tauri::State;
 
 #[tauri::command]
+pub fn list_my_vocabulary(
+    runtime: State<'_, AppRuntime>,
+    offset: u32,
+) -> Result<polarbear_vocab_domain::VocabularyPage, String> {
+    runtime
+        .reading
+        .vocabulary(offset)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub fn lookup_reading_word(
     runtime: State<'_, AppRuntime>,
     text: String,

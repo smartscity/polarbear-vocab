@@ -10,6 +10,7 @@ import { SettingsView } from "../features/settings/SettingsView";
 import { SessionSetupView } from "../features/study/SessionSetupView";
 import { StudyView } from "../features/study/StudyView";
 import { AppShell, type NavScreen } from "../layout/AppShell";
+import { mockVocabularyNotebook } from "./vocabularyFixture";
 import type { AnswerResult as AnswerResultDto, Article, DatasetSummary, HomeDto, LexiconEntry, QuizQuestion, WrongWord } from "../lib/commands";
 
 const datasets: DatasetSummary[] = [
@@ -129,9 +130,9 @@ type Story = StoryObj<typeof meta>;
 
 export const Home: Story = { render: () => <Screen screen="home"><HomeView datasets={datasets} home={home} onContinue={noOp} onDatasetChange={noOp} onMistakes={noOp} onPracticeCollection={noOp} onResume={noOp} resumableCount={12} /></Screen> };
 
-export const DatasetList: Story = { render: () => <Screen screen="datasets"><DatasetsView datasets={datasets} onChanged={async () => undefined} onError={noOp} onSelect={noOp} onStart={noOp} selectedDatasetId="" /></Screen> };
+export const DatasetList: Story = { beforeEach: mockVocabularyNotebook, render: () => <Screen screen="datasets"><DatasetsView datasets={datasets} onPracticeVocabulary={async () => undefined} onChanged={async () => undefined} onError={noOp} onSelect={noOp} onStart={noOp} selectedDatasetId="" /></Screen> };
 
-export const DatasetDetail: Story = { render: () => <Screen screen="datasets"><DatasetsView datasets={datasets} onChanged={async () => undefined} onError={noOp} onSelect={noOp} onStart={noOp} selectedDatasetId="core" /></Screen> };
+export const DatasetDetail: Story = { beforeEach: mockVocabularyNotebook, render: () => <Screen screen="datasets"><DatasetsView datasets={datasets} onPracticeVocabulary={async () => undefined} onChanged={async () => undefined} onError={noOp} onSelect={noOp} onStart={noOp} selectedDatasetId="core" /></Screen> };
 
 export const Lexicon: Story = { render: () => <Screen screen="lexicon"><LexiconView busy={false} onPractice={noOp} onQueryChange={noOp} onSearch={noOp} onSpeak={noOp} onToggleVocabulary={noOp} query="earn" results={lexiconResults} searched /></Screen> };
 

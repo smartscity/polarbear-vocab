@@ -7,6 +7,13 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 impl ReadingRepository for SqliteStore {
+    fn list_vocabulary(
+        &self,
+        offset: u32,
+    ) -> Result<polarbear_vocab_domain::VocabularyPage, ApplicationError> {
+        self.vocabulary_page(offset)
+    }
+
     fn save_capture(&self, capture: &ReadingCapture) -> Result<ReadingRecord, ApplicationError> {
         if let Some(uid) = &capture.sense_uid {
             self.validate_reading_sense(uid)?;
