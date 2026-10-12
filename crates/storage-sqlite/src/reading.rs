@@ -40,7 +40,12 @@ impl ReadingRepository for SqliteStore {
             if let Some(existing) = existing {
                 let saved: ReadingRecord =
                     serde_json::from_str(&existing).map_err(|_| rusqlite::Error::InvalidQuery)?;
-                if saved.capture.request_id == capture.request_id && saved.capture != *capture {
+                let mut original = saved.capture.clone();
+                // Sense resolution is receiver-owned state, not a changed incoming payload.
+                if capture.sense_uid.is_none() {
+                    original.sense_uid = None;
+                }
+                if saved.capture.request_id == capture.request_id && original != *capture {
                     return Err(rusqlite::Error::InvalidQuery);
                 }
                 if let Some(uid) = &saved.capture.sense_uid {

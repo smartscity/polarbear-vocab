@@ -231,5 +231,9 @@
   "macosService.wordNotFound": "This word was not found in the local lexicon.",
   "error.collectionEmpty": "This collection is empty.",
   "error.desktopOnly": "Open this interface through the Tauri desktop app.",
-  "error.lexiconLoading": "Loading Polarbear Lexicon…"
+  "error.lexiconLoading": "Loading Polarbear Lexicon…",
+  "reading.importWords": "Import reading words",
+  "reading.transferFile": "Polarbear reading transfer",
+  "reading.importedWords": "Imported {count} reading records. Choose dictionary meanings under Saved for later to add them to My Vocabulary. Reimporting the same file does not duplicate records.",
+  "reading.importFailed": "Could not finish importing. Use a Polarbear reading export and check storage access. Retrying the same file is safe."
 }

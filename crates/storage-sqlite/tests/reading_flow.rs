@@ -3,6 +3,42 @@ use polarbear_vocab_domain::ReadingCapture;
 use polarbear_vocab_storage_sqlite::{DatabasePaths, SqliteStore};
 use rusqlite::Connection;
 
+#[test]
+fn mobile_transfer_is_retryable_and_rejects_invalid_batches_before_writes() {
+    use polarbear_vocab_application::{LexiconService, ReadingService};
+    use std::sync::Arc;
+    let directory = tempfile::tempdir().unwrap();
+    let paths = paths(directory.path());
+    let store = Arc::new(SqliteStore::open(&paths).unwrap());
+    let service = ReadingService::new(store.clone(), LexiconService::new(store.clone()));
+    let mut item = capture(&uuid::Uuid::new_v4().to_string());
+    item.file_path = None;
+    item.line = None;
+    let transfer = serde_json::json!({"schemaVersion":1,"captures":[item.clone()]});
+    let bytes = serde_json::to_vec(&transfer).unwrap();
+    assert_eq!(service.import_transfer(&bytes).unwrap(), 1);
+    assert_eq!(service.import_transfer(&bytes).unwrap(), 1);
+    assert_eq!(store.list_captures(None).unwrap().len(), 1);
+    let saved = store.list_captures(None).unwrap().remove(0);
+    service.resolve(&saved.id, "sense-1").unwrap();
+    assert_eq!(service.import_transfer(&bytes).unwrap(), 1);
+    assert!(store.list_captures(None).unwrap().is_empty());
+    assert_eq!(store.list_captures(Some("sense-1")).unwrap().len(), 1);
+    let mut other = item.clone();
+    other.request_id = uuid::Uuid::new_v4().to_string();
+    other.selected_text = "other".into();
+    let mut invalid = item;
+    invalid.request_id = uuid::Uuid::new_v4().to_string();
+    invalid.file_path = Some("/private/file.md".into());
+    let invalid_batch =
+        serde_json::to_vec(&serde_json::json!({"schemaVersion":1,"captures":[other,invalid]}))
+            .unwrap();
+    assert!(service.import_transfer(&invalid_batch).is_err());
+    let reopened = SqliteStore::open(&paths).unwrap();
+    assert!(reopened.list_captures(None).unwrap().is_empty());
+    assert_eq!(reopened.list_captures(Some("sense-1")).unwrap().len(), 1);
+}
+
 fn capture(id: &str) -> ReadingCapture {
     ReadingCapture {
         request_id: id.into(),

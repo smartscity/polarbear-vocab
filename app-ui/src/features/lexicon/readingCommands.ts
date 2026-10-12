@@ -17,6 +17,7 @@ export interface ReadingRecord {
 }
 
 export const lookupReadingWord = (text: string) => invoke<LexiconEntry[]>("lookup_reading_word", { text });
+export const importReadingWords = (path: string) => invoke<number>("import_reading_words", { path });
 export const listReadingSources = (senseUid: string | null) => invoke<ReadingRecord[]>("list_reading_sources", { senseUid });
 export const resolveReadingSource = (id: string, senseUid: string) => invoke<void>("resolve_reading_source", { id, senseUid });
 export const openReadingSource = (id: string, senseUid: string | null) => invoke<void>("open_reading_source", { id, senseUid });

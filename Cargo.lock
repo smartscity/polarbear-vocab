@@ -2452,7 +2452,10 @@ name = "polarbear-vocab-application"
 version = "0.1.0"
 dependencies = [
  "polarbear-vocab-domain",
+ "serde",
+ "serde_json",
  "thiserror 2.0.20",
+ "uuid",
 ]
 
 [[package]]

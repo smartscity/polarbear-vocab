@@ -231,5 +231,9 @@
   "macosService.wordNotFound": "本地词典中没有找到这个单词。",
   "error.collectionEmpty": "这个集合是空的。",
   "error.desktopOnly": "请通过 Tauri 桌面应用打开此界面。",
-  "error.lexiconLoading": "正在加载 Polarbear Lexicon…"
+  "error.lexiconLoading": "正在加载 Polarbear Lexicon…",
+  "reading.importWords": "导入阅读生词",
+  "reading.transferFile": "Polarbear 阅读生词文件",
+  "reading.importedWords": "已导入 {count} 条阅读记录。请在“稍后处理”中选择词典释义，加入我的生词本。重复导入同一文件不会产生重复记录。",
+  "reading.importFailed": "未能完成导入。请使用 Polarbear 导出的阅读生词文件，并检查存储权限。可以安全重试同一文件。"
 }

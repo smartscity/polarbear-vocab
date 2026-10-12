@@ -8,3 +8,6 @@ rust-version.workspace = true
 [dependencies]
 polarbear-vocab-domain = { path = "../domain" }
 thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true

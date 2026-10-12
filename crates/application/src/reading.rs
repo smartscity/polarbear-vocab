@@ -74,7 +74,7 @@ impl ReadingService {
     }
 }
 
-fn validate_capture(capture: &ReadingCapture) -> Result<(), ApplicationError> {
+pub(crate) fn validate_capture(capture: &ReadingCapture) -> Result<(), ApplicationError> {
     let fields = [
         (capture.request_id.as_str(), 64),
         (capture.selected_text.as_str(), 80),

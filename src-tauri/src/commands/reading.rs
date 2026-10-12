@@ -3,6 +3,27 @@ use polarbear_vocab_domain::{LexiconEntryDto, ReadingRecord};
 use tauri::State;
 
 #[tauri::command]
+pub async fn import_reading_words(app: tauri::AppHandle, path: String) -> Result<usize, String> {
+    use std::io::Read;
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = crate::local_path::from_dialog(&path)?;
+        let file = std::fs::File::open(path).map_err(|_| "readingImportFailed")?;
+        let limit = polarbear_vocab_application::MAX_READING_TRANSFER_BYTES;
+        let mut bytes = Vec::new();
+        file.take(limit + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "readingImportFailed")?;
+        app.state::<AppRuntime>()
+            .reading
+            .import_transfer(&bytes)
+            .map_err(|_| "readingImportFailed".to_owned())
+    })
+    .await
+    .map_err(|_| "readingImportFailed".to_owned())?
+}
+
+#[tauri::command]
 pub fn list_my_vocabulary(
     runtime: State<'_, AppRuntime>,
     offset: u32,

@@ -7,6 +7,7 @@ import { useVocabularyNotebook } from "./useVocabularyNotebook";
 import type { VocabularyItem } from "./vocabularyCommands";
 import "../lexicon/reading-sources.css";
 import "./vocabulary.css";
+import { ImportReadingWords } from "./ImportReadingWords";
 
 export function VocabularyNotebook({ onPractice }: { onPractice: () => Promise<void> }) {
   const { t } = useI18n();
@@ -27,6 +28,7 @@ export function VocabularyNotebook({ onPractice }: { onPractice: () => Promise<v
       </div>
     </header>
     {(notebook.failed || practiceFailed) && <p role="alert">{t("reading.failed")}</p>}
+    <ImportReadingWords onImported={() => notebook.refresh(0)} />
     {notebook.busy && <p role="status">{t("common.loading")}</p>}
     {page?.total === 0 && <p>{t("vocabulary.empty")}</p>}
     <ReadingSources refreshKey={page} onResolved={() => void notebook.refresh(0)} />
