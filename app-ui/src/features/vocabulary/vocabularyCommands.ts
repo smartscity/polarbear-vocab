@@ -4,10 +4,26 @@ import type { LexiconEntry } from "../../lib/commands";
 export const VOCABULARY_CHANGED_EVENT = "vocabulary-changed";
 
 export interface VocabularyItem {
+  editableEntry?: EditableVocabularyEntry | null;
   senseUid: string;
   addedAt: number;
   entry: LexiconEntry | null;
 }
+
+export interface EditableVocabularyEntry {
+  senseUid: string;
+  lemma: string;
+  partOfSpeech: string;
+  quizPromptZh: string;
+  glossZh: string;
+  ipaUs: string;
+  ipaUk: string;
+  exampleEn: string;
+  exampleZh: string;
+}
+
+export const updateVocabularyEntry = (entry: EditableVocabularyEntry) =>
+  invoke<void>("update_vocabulary_entry", { entry });
 
 export interface VocabularyPage {
   items: VocabularyItem[];

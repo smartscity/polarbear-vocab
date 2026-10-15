@@ -19,6 +19,11 @@ const datasets: DatasetSummary[] = [
   { id: "work", name: "Product vocabulary", createdAt: 3, updatedAt: 3, preloaded: false, wordCount: 126 },
 ];
 
+const notebookDatasets: DatasetSummary[] = [
+  { id: "polarbear:my-vocabulary", name: "My Vocabulary Notebook", createdAt: 1, updatedAt: 1, preloaded: false, wordCount: 1 },
+  ...datasets,
+];
+
 const activity = Array.from({ length: 30 }, (_, index) => ({
   localDate: `2026-08-${String(index + 1).padStart(2, "0")}`,
   attemptCount: [0, 3, 8, 1, 12, 5, 0][index % 7],
@@ -130,9 +135,9 @@ type Story = StoryObj<typeof meta>;
 
 export const Home: Story = { render: () => <Screen screen="home"><HomeView datasets={datasets} home={home} onContinue={noOp} onDatasetChange={noOp} onMistakes={noOp} onPracticeCollection={noOp} onResume={noOp} resumableCount={12} /></Screen> };
 
-export const DatasetList: Story = { beforeEach: mockVocabularyNotebook, render: () => <Screen screen="datasets"><DatasetsView datasets={datasets} onPracticeVocabulary={async () => undefined} onChanged={async () => undefined} onError={noOp} onSelect={noOp} onStart={noOp} selectedDatasetId="" /></Screen> };
+export const DatasetList: Story = { beforeEach: mockVocabularyNotebook, render: () => <Screen screen="datasets"><DatasetsView datasets={notebookDatasets} onPracticeVocabulary={async () => undefined} onChanged={async () => undefined} onError={noOp} onSelect={noOp} onStart={noOp} selectedDatasetId="" /></Screen> };
 
-export const DatasetDetail: Story = { beforeEach: mockVocabularyNotebook, render: () => <Screen screen="datasets"><DatasetsView datasets={datasets} onPracticeVocabulary={async () => undefined} onChanged={async () => undefined} onError={noOp} onSelect={noOp} onStart={noOp} selectedDatasetId="core" /></Screen> };
+export const DatasetDetail: Story = { beforeEach: mockVocabularyNotebook, render: () => <Screen screen="datasets"><DatasetsView datasets={notebookDatasets} onPracticeVocabulary={async () => undefined} onChanged={async () => undefined} onError={noOp} onSelect={noOp} onStart={noOp} selectedDatasetId="core" /></Screen> };
 
 export const Lexicon: Story = { render: () => <Screen screen="lexicon"><LexiconView busy={false} onPractice={noOp} onQueryChange={noOp} onSearch={noOp} onSpeak={noOp} onToggleVocabulary={noOp} query="earn" results={lexiconResults} searched /></Screen> };
 

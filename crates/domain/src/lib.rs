@@ -4,6 +4,7 @@ pub use reading::{ReadingCapture, ReadingRecord, VocabularyItem, VocabularyPage}
 
 pub const PRODUCT_NAME: &str = "Polarbear Vocab";
 pub const KNOWLEDGE_MODULE_NAME: &str = "Polarbear Lexicon";
+pub const NOTEBOOK_DATASET_ID: &str = "polarbear:my-vocabulary";
 pub const SPEECH_VOICES: [&str; 7] = [
     "male",
     "female",
@@ -175,6 +176,7 @@ pub struct QuestionOption {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuizQuestionDto {
+    pub self_assessment: bool,
     pub question_id: String,
     pub sense_uid: String,
     pub prompt_zh: String,

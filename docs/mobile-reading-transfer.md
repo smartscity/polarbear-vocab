@@ -15,8 +15,9 @@ through the existing ReadingService/repository transaction. A storage failure ca
 leave an earlier record saved; importing the same file again is safe because the
 existing request-ID and fingerprint rules prevent duplicate source records.
 
-Imported records appear under Saved for later. Choosing a dictionary sense there
-preserves the reading context and adds My Vocabulary membership atomically. This
+Imported records become canonical vocabulary entries immediately. Local dictionary
+matches are reused; missing words retain empty definitions and can be completed later.
+Reading context and My Vocabulary membership are committed atomically. This
 does not create another dictionary dataset. No meaning is silently guessed.
 
 Reader retains its pending records after exporting: sharing is not an import receipt.

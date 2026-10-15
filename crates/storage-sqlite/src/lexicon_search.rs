@@ -55,21 +55,24 @@ impl LexiconRepository for SqliteStore {
     }
 
     fn remove_from_my_vocabulary(&self, sense_uid: &str) -> Result<(), ApplicationError> {
+        let senses = self.word_senses(sense_uid)?;
         let changed_at = Utc::now().timestamp_millis();
         let mut user = self.user()?;
         schema::in_immediate_transaction(&mut user, |transaction| {
-            let changed = transaction.execute(
-                "DELETE FROM my_vocabulary WHERE sense_uid = ?1",
-                [sense_uid],
-            )?;
-            if changed > 0 {
-                schema::record_sync_change(
-                    transaction,
-                    "vocabulary",
-                    sense_uid,
-                    "delete",
-                    changed_at,
+            for sense_uid in &senses {
+                let changed = transaction.execute(
+                    "DELETE FROM my_vocabulary WHERE sense_uid = ?1",
+                    [sense_uid],
                 )?;
+                if changed > 0 {
+                    schema::record_sync_change(
+                        transaction,
+                        "vocabulary",
+                        sense_uid,
+                        "delete",
+                        changed_at,
+                    )?;
+                }
             }
             Ok(())
         })
@@ -87,7 +90,7 @@ impl SqliteStore {
             .prepare("SELECT 1 FROM sense WHERE uid = ?1")
             .map_err(database_error)?;
         let mut available = Vec::new();
-        for uid in self.my_vocabulary_uids()? {
+        for (uid, _) in self.notebook_members(content)? {
             if statement.exists([&uid]).map_err(database_error)? {
                 available.push(uid);
             }

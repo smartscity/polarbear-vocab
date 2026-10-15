@@ -3,6 +3,17 @@ use polarbear_vocab_domain::{LexiconEntryDto, ReadingRecord};
 use tauri::State;
 
 #[tauri::command]
+pub fn update_vocabulary_entry(
+    runtime: State<'_, AppRuntime>,
+    entry: polarbear_vocab_domain::ImportedSense,
+) -> Result<(), String> {
+    runtime
+        .reading
+        .update_entry(&entry)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn import_reading_words(app: tauri::AppHandle, path: String) -> Result<usize, String> {
     use std::io::Read;
     use tauri::Manager;

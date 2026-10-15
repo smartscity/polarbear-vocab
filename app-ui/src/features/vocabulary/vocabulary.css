@@ -10,3 +10,4 @@
 .vocabulary-word time { margin-inline-start: auto; }
 .vocabulary-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pb-space-2); }
 .vocabulary-notebook button { white-space: normal; }
+.vocabulary-edit-field { display: grid; gap: 0.25rem; margin-block: 0.5rem; }

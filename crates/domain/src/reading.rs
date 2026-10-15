@@ -24,6 +24,7 @@ pub struct ReadingRecord {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VocabularyItem {
+    pub editable_entry: Option<crate::ImportedSense>,
     pub sense_uid: String,
     pub added_at: i64,
     pub entry: Option<crate::LexiconEntryDto>,

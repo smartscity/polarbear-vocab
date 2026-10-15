@@ -14,6 +14,7 @@ impl HomeQueryPort for SqliteStore {
             let content = self.content()?;
             read_model::list_datasets(&content).map_err(database_error)?
         };
+        datasets.push(self.notebook_summary()?);
         let user = self.user()?;
         let order = dataset_order::read(&user)?;
         dataset_order::apply(&mut datasets, &order);
@@ -21,13 +22,17 @@ impl HomeQueryPort for SqliteStore {
     }
 
     fn get_home(&self, dataset_id: &str) -> Result<HomeDto, ApplicationError> {
+        let notebook = if dataset_id == polarbear_vocab_domain::NOTEBOOK_DATASET_ID {
+            Some(self.notebook_summary()?)
+        } else {
+            None
+        };
         let (dataset, sense_uids) = {
             let content = self.content()?;
-            let dataset = read_model::dataset_summary(&content, dataset_id)
-                .map_err(database_error)?
+            let dataset = notebook
+                .or(read_model::dataset_summary(&content, dataset_id).map_err(database_error)?)
                 .ok_or_else(|| ApplicationError::NotFound(dataset_id.to_owned()))?;
-            let sense_uids =
-                read_model::dataset_sense_uids(&content, dataset_id).map_err(database_error)?;
+            let sense_uids = self.dataset_words(&content, dataset_id)?;
             (dataset, sense_uids)
         };
         let stats = self.load_progress()?;

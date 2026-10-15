@@ -7,6 +7,12 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 impl ReadingRepository for SqliteStore {
+    fn update_entry(
+        &self,
+        entry: &polarbear_vocab_domain::ImportedSense,
+    ) -> Result<(), ApplicationError> {
+        self.update_notebook_entry(entry)
+    }
     fn list_vocabulary(
         &self,
         offset: u32,
@@ -15,20 +21,41 @@ impl ReadingRepository for SqliteStore {
     }
 
     fn save_capture(&self, capture: &ReadingCapture) -> Result<ReadingRecord, ApplicationError> {
-        if let Some(uid) = &capture.sense_uid {
-            self.validate_reading_sense(uid)?;
-        }
         let mut identity = capture.clone();
         identity.request_id.clear();
         let fingerprint = format!("{:x}", Sha256::digest(encode(&identity)?.as_bytes()));
-        let record = ReadingRecord {
+        {
+            let user = self.user()?;
+            let receipt: Option<(String, String)> = user.query_row(
+                "SELECT r.fingerprint, c.payload FROM reading_request r JOIN reading_capture c ON c.id=r.capture_id WHERE r.request_id=?1",
+                [&capture.request_id], |row| Ok((row.get(0)?, row.get(1)?)),
+            ).optional().map_err(database_error)?;
+            if let Some((previous, payload)) = receipt {
+                if previous != fingerprint {
+                    return Err(ApplicationError::InvalidInput(
+                        "reading request payload changed".into(),
+                    ));
+                }
+                return decode(&payload);
+            }
+        }
+        let sense_uid = self.reading_entry(capture)?;
+        let mut record = ReadingRecord {
             id: Uuid::new_v4().to_string(),
             capture: capture.clone(),
             created_at: Utc::now().to_rfc3339(),
         };
+        record.capture.sense_uid = Some(sense_uid);
         let json = encode(&record)?;
         let mut user = self.user()?;
         schema::in_immediate_transaction(&mut user, |tx| {
+            let receipt: Option<(String, String)> = tx.query_row(
+                "SELECT r.fingerprint, c.payload FROM reading_request r JOIN reading_capture c ON c.id=r.capture_id WHERE r.request_id=?1",
+                [&capture.request_id], |row| Ok((row.get(0)?, row.get(1)?)),
+            ).optional()?;
+            if let Some((previous, payload)) = receipt {
+                return if previous == fingerprint { Ok(payload) } else { Err(rusqlite::Error::InvalidQuery) };
+            }
             let existing: Option<String> = tx
                 .query_row(
                     "SELECT payload FROM reading_capture WHERE request_id = ?1 OR fingerprint = ?2
@@ -48,12 +75,18 @@ impl ReadingRepository for SqliteStore {
                 if saved.capture.request_id == capture.request_id && original != *capture {
                     return Err(rusqlite::Error::InvalidQuery);
                 }
-                if let Some(uid) = &saved.capture.sense_uid {
+                if let Some(uid) = &saved.capture.sense_uid
+                    && saved.capture.request_id != capture.request_id
+                {
                     add_vocabulary(tx, uid)?;
                 }
+                tx.execute(
+                    "INSERT OR IGNORE INTO reading_request VALUES (?1, ?2, ?3)",
+                    params![capture.request_id, saved.id, fingerprint],
+                )?;
                 return Ok(existing);
             }
-            if let Some(uid) = &capture.sense_uid {
+            if let Some(uid) = &record.capture.sense_uid {
                 add_vocabulary(tx, uid)?;
             }
             tx.execute(
@@ -63,9 +96,13 @@ impl ReadingRepository for SqliteStore {
                     record.id,
                     capture.request_id,
                     fingerprint,
-                    capture.sense_uid,
+                    record.capture.sense_uid,
                     json
                 ],
+            )?;
+            tx.execute(
+                "INSERT INTO reading_request VALUES (?1, ?2, ?3)",
+                params![capture.request_id, record.id, fingerprint],
             )?;
             Ok(json)
         })
@@ -77,15 +114,20 @@ impl ReadingRepository for SqliteStore {
         &self,
         sense_uid: Option<&str>,
     ) -> Result<Vec<ReadingRecord>, ApplicationError> {
+        let senses = sense_uid.map(|uid| self.word_senses(uid)).transpose()?;
         let user = self.user()?;
         let mut query = user
             .prepare(
                 "SELECT payload FROM reading_capture
-            WHERE sense_uid IS ?1 ORDER BY rowid DESC LIMIT 100",
+            WHERE (?1 IS NULL AND sense_uid IS NULL)
+                OR sense_uid IN (SELECT value FROM json_each(?1))
+            ORDER BY rowid DESC LIMIT 100",
             )
             .map_err(database_error)?;
         let rows = query
-            .query_map([sense_uid], |row| row.get::<_, String>(0))
+            .query_map([senses.as_ref().map(encode).transpose()?], |row| {
+                row.get::<_, String>(0)
+            })
             .map_err(database_error)?;
         rows.map(|row| row.map_err(database_error).and_then(|json| decode(&json)))
             .collect()
@@ -116,7 +158,7 @@ impl ReadingRepository for SqliteStore {
 }
 
 impl SqliteStore {
-    fn validate_reading_sense(&self, uid: &str) -> Result<(), ApplicationError> {
+    pub(crate) fn validate_reading_sense(&self, uid: &str) -> Result<(), ApplicationError> {
         let exists = self
             .content()?
             .query_row("SELECT 1 FROM sense WHERE uid = ?1", [uid], |_| Ok(()))

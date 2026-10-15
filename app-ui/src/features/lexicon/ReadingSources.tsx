@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../design-system/primitives/Button";
 import { useI18n } from "../../lib/i18n";
+import { readingPlainText, readingSourceTitle } from "./readingPresentation";
 import type { LexiconEntry } from "../../lib/commands";
 import { listReadingSources, lookupReadingWord, openReadingSource, resolveReadingSource, type ReadingRecord } from "./readingCommands";
 
@@ -48,8 +49,8 @@ function ReadingSource({ record, onResolved }: { record: ReadingRecord; onResolv
   };
   return <section className="reading-source">
     <strong lang="en">{record.capture.selectedText}</strong>
-    <blockquote lang="en">{record.capture.sentence}</blockquote>
-    <p>{record.capture.title}{record.capture.heading ? ` · ${record.capture.heading}` : ""}</p>
+    <blockquote lang="en">{readingPlainText(record.capture.sentence)}</blockquote>
+    <p title={record.capture.filePath ?? undefined}>{readingSourceTitle(record.capture.title, record.capture.heading)}</p>
     {record.capture.filePath && <Button disabled={busy} onClick={() => void run(
       () => openReadingSource(record.id, record.capture.senseUid), "reading.openFailed",
     )}>{t("reading.openSource")}</Button>}

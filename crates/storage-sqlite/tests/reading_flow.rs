@@ -18,8 +18,8 @@ fn mobile_transfer_is_retryable_and_rejects_invalid_batches_before_writes() {
     let bytes = serde_json::to_vec(&transfer).unwrap();
     assert_eq!(service.import_transfer(&bytes).unwrap(), 1);
     assert_eq!(service.import_transfer(&bytes).unwrap(), 1);
-    assert_eq!(store.list_captures(None).unwrap().len(), 1);
-    let saved = store.list_captures(None).unwrap().remove(0);
+    assert!(store.list_captures(None).unwrap().is_empty());
+    let saved = store.list_captures(Some("sense-1")).unwrap().remove(0);
     service.resolve(&saved.id, "sense-1").unwrap();
     assert_eq!(service.import_transfer(&bytes).unwrap(), 1);
     assert!(store.list_captures(None).unwrap().is_empty());
@@ -57,8 +57,10 @@ fn paths(directory: &std::path::Path) -> DatabasePaths {
     Connection::open(&content)
         .unwrap()
         .execute_batch(
-            "CREATE TABLE IF NOT EXISTS sense(uid TEXT PRIMARY KEY);
-         INSERT OR IGNORE INTO sense VALUES ('sense-1');",
+            "CREATE TABLE word(id INTEGER PRIMARY KEY, lemma TEXT);
+             CREATE TABLE sense(uid TEXT PRIMARY KEY, word_id INTEGER, zh_gloss TEXT);
+             INSERT INTO word VALUES (1, 'resilient');
+             INSERT INTO sense VALUES ('sense-1', 1, 'definition');",
         )
         .unwrap();
     DatabasePaths {
@@ -79,20 +81,20 @@ fn retry_and_duplicate_capture_are_idempotent_after_reopening() {
         first
     };
     let store = SqliteStore::open(&paths).unwrap();
-    assert_eq!(store.list_captures(None).unwrap(), vec![first]);
+    assert_eq!(store.list_captures(Some("sense-1")).unwrap(), vec![first]);
     let mut other = capture("request-1");
     other.sentence = "A different source.".into();
     assert!(store.save_capture(&other).is_err());
 }
 
 #[test]
-fn resolving_a_pending_capture_preserves_source_and_adds_vocabulary_atomically() {
+fn resolving_a_capture_preserves_source_and_membership_atomically() {
     let directory = tempfile::tempdir().unwrap();
     let paths = paths(directory.path());
     let store = SqliteStore::open(&paths).unwrap();
     let saved = store.save_capture(&capture("pending")).unwrap();
     assert!(store.resolve_capture(&saved.id, "missing").is_err());
-    assert_eq!(store.list_captures(None).unwrap().len(), 1);
+    assert_eq!(store.list_captures(Some("sense-1")).unwrap().len(), 1);
     store.resolve_capture(&saved.id, "sense-1").unwrap();
     assert!(store.list_captures(None).unwrap().is_empty());
     let records = store.list_captures(Some("sense-1")).unwrap();

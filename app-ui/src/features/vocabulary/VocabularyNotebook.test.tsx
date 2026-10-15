@@ -38,7 +38,8 @@ it("shows saved words and sources and starts live vocabulary practice", async ()
   await render();
   expect(host.textContent).toContain("resilient meaning");
   expect(host.textContent).toContain("sense-1");
-  expect(host.textContent).toContain("pending");
+  expect(host.textContent).not.toContain("pending");
+  expect(host.querySelector(".vocabulary-pagination")).toBeNull();
   await act(async () => button("dataset.start").click());
   expect(practice).toHaveBeenCalledOnce();
   await act(async () => button("lexicon.playPronunciation").click());
@@ -52,22 +53,22 @@ it("removes membership and refreshes without a dataset snapshot", async () => {
   expect(api.remove).toHaveBeenCalledWith("sense-1");
   expect(host.textContent).toContain("vocabulary.empty");
   expect(button("dataset.start").disabled).toBe(true);
+  expect(host.querySelector(".vocabulary-pagination")).toBeNull();
 });
 
-it("reloads on focus, bridge saves, and pending resolution and cleans up listeners", async () => {
+it("reloads on focus and bridge saves and cleans up listeners", async () => {
   Object.assign(window, { __TAURI_INTERNALS__: {} });
   await render();
   expect(api.listen).toHaveBeenCalledWith("vocabulary-changed", expect.any(Function));
   const update = api.listen.mock.calls[0]![1] as () => void;
   await act(async () => update());
   await act(async () => window.dispatchEvent(new Event("focus")));
-  await act(async () => button("pending").click());
-  expect(api.list).toHaveBeenCalledTimes(4);
+  expect(api.list).toHaveBeenCalledTimes(3);
   await act(async () => root.unmount());
   root = createRoot(host);
   expect(api.stop).toHaveBeenCalledOnce();
   window.dispatchEvent(new Event("focus"));
-  expect(api.list).toHaveBeenCalledTimes(4);
+  expect(api.list).toHaveBeenCalledTimes(3);
 });
 
 it("keeps the latest response when an earlier load finishes late", async () => {

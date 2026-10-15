@@ -9,8 +9,11 @@ mod home;
 mod lexicon_adapter;
 mod lexicon_search;
 mod mistakes;
+mod notebook_dataset;
+mod notebook_edit;
 mod read_model;
 mod reading;
+mod reading_entry;
 mod schema;
 mod seed_upgrade;
 mod session_random;
@@ -47,11 +50,13 @@ impl SqliteStore {
     pub fn open(paths: &DatabasePaths) -> Result<Self, ApplicationError> {
         let content = open_content(&paths.content)?;
         let user = open_user(&paths.user)?;
-        Ok(Self {
+        let store = Self {
             content: Mutex::new(content),
             user: Mutex::new(user),
             paths: paths.clone(),
-        })
+        };
+        store.migrate_reading_entries()?;
+        Ok(store)
     }
 
     fn content(&self) -> Result<MutexGuard<'_, Connection>, ApplicationError> {
@@ -263,7 +268,7 @@ fn prepare_user_connection(connection: &mut Connection) -> Result<(), Applicatio
             .map_err(database_error)?;
         if let Some(version) = version {
             let number = version.parse::<u32>().unwrap_or_default();
-            if number == 0 || number > 8 {
+            if number == 0 || number > 9 {
                 return Err(ApplicationError::Infrastructure(format!(
                     "unsupported user database schema {version}"
                 )));

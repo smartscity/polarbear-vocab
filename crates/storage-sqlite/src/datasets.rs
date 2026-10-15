@@ -43,7 +43,7 @@ impl DatasetRepository for SqliteStore {
     }
 
     fn reorder_datasets(&self, dataset_ids: &[String]) -> Result<(), ApplicationError> {
-        let available: HashSet<String> = {
+        let mut available: HashSet<String> = {
             let content = self.content()?;
             read_model::list_datasets(&content)
                 .map_err(database_error)?
@@ -52,6 +52,9 @@ impl DatasetRepository for SqliteStore {
                 .collect()
         };
         let requested: HashSet<&str> = dataset_ids.iter().map(String::as_str).collect();
+        if requested.contains(polarbear_vocab_domain::NOTEBOOK_DATASET_ID) {
+            available.insert(polarbear_vocab_domain::NOTEBOOK_DATASET_ID.to_owned());
+        }
         if requested.len() != dataset_ids.len()
             || available.len() != requested.len()
             || !available.iter().all(|id| requested.contains(id.as_str()))

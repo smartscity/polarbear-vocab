@@ -3,6 +3,10 @@ use polarbear_vocab_domain::{LexiconEntryDto, ReadingCapture, ReadingRecord, Voc
 use std::sync::Arc;
 
 pub trait ReadingRepository: Send + Sync {
+    fn update_entry(
+        &self,
+        entry: &polarbear_vocab_domain::ImportedSense,
+    ) -> Result<(), ApplicationError>;
     fn list_vocabulary(&self, offset: u32) -> Result<VocabularyPage, ApplicationError>;
     fn save_capture(&self, capture: &ReadingCapture) -> Result<ReadingRecord, ApplicationError>;
     fn list_captures(
@@ -19,6 +23,33 @@ pub struct ReadingService {
 }
 
 impl ReadingService {
+    pub fn update_entry(
+        &self,
+        entry: &polarbear_vocab_domain::ImportedSense,
+    ) -> Result<(), ApplicationError> {
+        let fields = [
+            &entry.sense_uid,
+            &entry.lemma,
+            &entry.part_of_speech,
+            &entry.quiz_prompt_zh,
+            &entry.gloss_zh,
+            &entry.ipa_us,
+            &entry.ipa_uk,
+            &entry.example_en,
+            &entry.example_zh,
+        ];
+        if entry.sense_uid.is_empty()
+            || entry.lemma.trim().is_empty()
+            || fields
+                .iter()
+                .any(|field| field.contains('\0') || field.chars().count() > 2000)
+        {
+            return Err(ApplicationError::InvalidInput(
+                "invalid vocabulary entry".into(),
+            ));
+        }
+        self.repository.update_entry(entry)
+    }
     pub fn vocabulary(&self, offset: u32) -> Result<VocabularyPage, ApplicationError> {
         self.repository.list_vocabulary(offset)
     }
@@ -64,6 +95,10 @@ impl ReadingService {
         self.repository.list_captures(sense_uid)
     }
 
+    pub fn remove(&self, sense_uid: &str) -> Result<(), ApplicationError> {
+        self.lexicon.remove_from_my_vocabulary(sense_uid)
+    }
+
     pub fn resolve(&self, id: &str, sense_uid: &str) -> Result<(), ApplicationError> {
         if id.is_empty() || id.len() > 200 || sense_uid.is_empty() || sense_uid.len() > 200 {
             return Err(ApplicationError::InvalidInput(
@@ -97,8 +132,8 @@ pub(crate) fn validate_capture(capture: &ReadingCapture) -> Result<(), Applicati
     Ok(())
 }
 
-// Candidates are dictionary-validated suggestions, never silently assigned senses.
-fn lookup_candidates(word: &str) -> Vec<String> {
+// Storage resolves these candidates against the canonical dictionary before insertion.
+pub fn lookup_candidates(word: &str) -> Vec<String> {
     let mut candidates = vec![word.to_owned()];
     if !word.bytes().all(|byte| byte.is_ascii_alphabetic()) {
         return candidates;

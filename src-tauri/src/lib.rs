@@ -34,6 +34,7 @@ pub fn run() {
             commands::lookup_reading_word,
             commands::import_reading_words,
             commands::list_my_vocabulary,
+            commands::update_vocabulary_entry,
             commands::list_reading_sources,
             commands::resolve_reading_source,
             commands::open_reading_source,

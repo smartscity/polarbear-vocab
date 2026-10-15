@@ -167,15 +167,28 @@ pub fn build_question(
     for candidate in candidates {
         options.push(candidate?);
     }
-    if options.len() != 4 {
-        return Ok(None);
-    }
+    let self_assessment = options.len() != 4 || detail.prompt_zh.trim().is_empty();
+    let prompt = if self_assessment {
+        let lemma = options[0].lemma.clone();
+        options.truncate(1);
+        options.push(QuestionOption {
+            option_id: format!("{sense_uid}:not-recalled"),
+            sense_uid: sense_uid.to_owned(),
+            lemma: String::new(),
+        });
+        lemma
+    } else {
+        detail.prompt_zh
+    };
     let question_id = format!("{session_id}:{ordinal}");
-    session_random::shuffle_question_options(&mut options, &question_id);
+    if !self_assessment {
+        session_random::shuffle_question_options(&mut options, &question_id);
+    }
     Ok(Some(QuizQuestionDto {
+        self_assessment,
         question_id,
         sense_uid: sense_uid.to_owned(),
-        prompt_zh: detail.prompt_zh,
+        prompt_zh: prompt,
         options,
         answered_count,
         total_count,

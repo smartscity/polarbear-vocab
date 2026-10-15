@@ -1,4 +1,17 @@
 {
+  "vocabulary.incomplete": "释义尚未补全。可以先练习这个词，稍后补充资料。",
+  "vocabulary.edit": "编辑词条资料",
+  "vocabulary.saveEntry": "保存资料",
+  "vocabulary.field.partOfSpeech": "词性",
+  "vocabulary.field.glossZh": "中文释义",
+  "vocabulary.field.quizPromptZh": "练习提示",
+  "vocabulary.field.ipaUs": "美式音标",
+  "vocabulary.field.ipaUk": "英式音标",
+  "vocabulary.field.exampleEn": "英文例句",
+  "vocabulary.field.exampleZh": "中文例句",
+  "study.selfAssessment": "回忆这个词，再记录自评结果。词典资料可能尚未补全。",
+  "study.recalled": "我记得这个词",
+  "study.notRecalled": "我还需要练习",
   "vocabulary.title": "我的生词本",
   "vocabulary.count": "已收藏：{count} 个词条",
   "vocabulary.empty": "还没有收藏的生词。",
@@ -234,6 +247,6 @@
   "error.lexiconLoading": "正在加载 Polarbear Lexicon…",
   "reading.importWords": "导入阅读生词",
   "reading.transferFile": "Polarbear 阅读生词文件",
-  "reading.importedWords": "已导入 {count} 条阅读记录。请在“稍后处理”中选择词典释义，加入我的生词本。重复导入同一文件不会产生重复记录。",
+  "reading.importedWords": "已将 {count} 条阅读记录加入生词本，可以开始练习。重复导入同一文件不会产生重复记录。",
   "reading.importFailed": "未能完成导入。请使用 Polarbear 导出的阅读生词文件，并检查存储权限。可以安全重试同一文件。"
 }

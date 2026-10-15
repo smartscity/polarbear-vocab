@@ -23,10 +23,16 @@ pub struct Request {
 
 #[cfg(unix)]
 #[derive(Deserialize)]
-#[serde(tag = "method", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "method",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 enum Operation {
     Lookup { query: String },
     Save { capture: ReadingCapture },
+    Remove { sense_uid: String },
     Speak { text: String },
 }
 
@@ -38,6 +44,7 @@ fn handle(runtime: &AppRuntime, request: Request) -> Value {
     let result = match request.operation {
         Operation::Lookup { query } => runtime.reading.lookup(&query).map(|entries| json!(entries)),
         Operation::Save { capture } => runtime.reading.save(&capture).map(|record| json!(record)),
+        Operation::Remove { sense_uid } => runtime.reading.remove(&sense_uid).map(|()| Value::Null),
         Operation::Speak { text } => runtime
             .speech
             .speak(&polarbear_vocab_domain::SpeakRequest {
@@ -136,7 +143,10 @@ mod local {
         } else {
             match serde_json::from_slice::<Request>(&bytes) {
                 Ok(request) => {
-                    let saving = matches!(&request.operation, Operation::Save { .. });
+                    let saving = matches!(
+                        &request.operation,
+                        Operation::Save { .. } | Operation::Remove { .. }
+                    );
                     let reply = handle(&app.state::<AppRuntime>(), request);
                     if saving && reply.get("result").is_some() {
                         use tauri::Emitter;

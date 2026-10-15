@@ -121,24 +121,32 @@ pub fn search_lexicon(
 
 #[tauri::command]
 pub fn add_to_my_vocabulary(
+    app: tauri::AppHandle,
     runtime: State<'_, AppRuntime>,
     sense_uid: String,
 ) -> Result<(), String> {
     runtime
         .lexicon
         .add_to_my_vocabulary(&sense_uid)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    use tauri::Emitter;
+    let _ = app.emit("vocabulary-changed", ());
+    Ok(())
 }
 
 #[tauri::command]
 pub fn remove_from_my_vocabulary(
+    app: tauri::AppHandle,
     runtime: State<'_, AppRuntime>,
     sense_uid: String,
 ) -> Result<(), String> {
     runtime
         .lexicon
         .remove_from_my_vocabulary(&sense_uid)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    use tauri::Emitter;
+    let _ = app.emit("vocabulary-changed", ());
+    Ok(())
 }
 
 #[tauri::command]

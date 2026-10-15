@@ -51,7 +51,12 @@ fn backup_round_trip_restores_both_databases_and_keeps_a_safety_copy() {
 
     assert!(status.last_backup_at.is_some());
     assert_eq!(store.get_settings().unwrap(), settings);
-    assert_eq!(store.list_captures(None).unwrap(), vec![source]);
+    assert_eq!(
+        store
+            .list_captures(source.capture.sense_uid.as_deref())
+            .unwrap(),
+        vec![source]
+    );
     let datasets = polarbear_vocab_application::HomeQueryPort::list_datasets(&store).unwrap();
     assert_eq!(
         datasets

@@ -139,12 +139,17 @@ English-to-Chinese translation runs in the WebView with Bergamot. The compressed
 Datasets must expose a built-in **My Vocabulary Notebook** backed by current user
 membership, not a periodically regenerated dataset. Existing and newly captured
 words appear automatically, with paginated browsing, local pronunciation, saved
-reading sources, membership removal, and direct practice through the existing
-MyVocabulary collection. Unknown terms remain explicitly pending until the user
-chooses a dictionary sense. Removal must preserve sources and answer history.
+reading sources, membership removal, and direct practice through the ordinary
+Dataset collection and session setup. The stable system dataset identifier is
+`polarbear:my-vocabulary`; its membership is a live projection, not a second list.
+Unknown terms become canonical local entries with empty definitions. They support
+explicit self-assessment and subsequent editing through the same history engine.
+Known dictionary entries are referenced rather than copied. Removal preserves
+sources and answer history; duplicate senses of one word do not inflate counts.
 The optional **Create Vocabulary Snapshot** action produces a fixed dataset and
-is not required for normal notebook use. No new database schema, scheduler, remote
-service, or direct database access from Desktop is introduced. See
+is not required for normal notebook use. User schema 9 adds immutable request
+receipts; pending legacy captures migrate after backups, retaining provenance.
+No scheduler, remote service, or direct database access from Desktop is introduced. See
 `docs/desktop-reading-bridge.md` for the API, refresh, and compatibility contract.
 
 ## 8. Lexicon search

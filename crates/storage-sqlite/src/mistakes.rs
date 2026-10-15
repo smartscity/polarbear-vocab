@@ -26,9 +26,8 @@ impl MistakeQueryPort for SqliteStore {
         let (allowed, details) = {
             let content = self.content()?;
             let allowed = dataset_id
-                .map(|uid| read_model::dataset_sense_uids(&content, uid))
-                .transpose()
-                .map_err(database_error)?
+                .map(|uid| self.dataset_words(&content, uid))
+                .transpose()?
                 .map(|uids| uids.into_iter().collect::<HashSet<_>>());
             let details = read_model::all_sense_details(&content).map_err(database_error)?;
             (allowed, details)

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { VOCABULARY_CHANGED_EVENT } from "../features/vocabulary/vocabularyCommands";
 
 import { browserAppInfo } from "./branding";
 import {
@@ -36,6 +38,20 @@ export function useAppData() {
     setSelectedDatasetId(datasetId);
     await refreshHome(datasetId).catch(reportError);
   }, [refreshHome, reportError]);
+
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    let active = true;
+    let stop: (() => void) | undefined;
+    const refresh = () => { void listDatasets().then((available) => {
+      if (active) setDatasets(available);
+    }).catch((error: unknown) => { if (active) reportError(error); }); };
+    window.addEventListener("focus", refresh);
+    void listen(VOCABULARY_CHANGED_EVENT, refresh).then((unlisten) => {
+      if (active) stop = unlisten; else unlisten();
+    }).catch(reportError);
+    return () => { active = false; stop?.(); window.removeEventListener("focus", refresh); };
+  }, [reportError]);
 
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;

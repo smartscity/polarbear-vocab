@@ -55,8 +55,9 @@ export function StudyView(props: StudyViewProps) {
       {props.result ? <AnswerResult nextLabel={t("study.next")} onNext={props.onNext} onSpeak={props.onSpeak} result={props.result} spaceLabel={t("study.space")} /> : null}
       {!props.result && props.question ? (
         <QuestionCard count={`${props.question.answeredCount + 1} / ${props.question.totalCount}`} prompt={props.question.promptZh}>
+          {props.question.selfAssessment && <p>{t("study.selfAssessment")}</p>}
           <div className="answer-options">
-            {props.question.options.map((option, index) => <AnswerOption key={option.optionId} onSelect={(id) => void choose(id)} option={option} selected={selectedOption === option.optionId} shortcut={String(index + 1)} />)}
+            {props.question.options.map((option, index) => <AnswerOption key={option.optionId} onSelect={(id) => void choose(id)} option={props.question?.selfAssessment ? { ...option, lemma: t(index === 0 ? "study.recalled" : "study.notRecalled") } : option} selected={selectedOption === option.optionId} shortcut={String(index + 1)} />)}
           </div>
         </QuestionCard>
       ) : null}

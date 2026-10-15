@@ -1,10 +1,249 @@
 use polarbear_vocab_application::{
     ApplicationError, DatasetRepository, HomeQueryPort, LexiconRepository,
 };
+use polarbear_vocab_application::{ReadingRepository, StudyPort};
+use polarbear_vocab_domain::{CollectionSpec, NOTEBOOK_DATASET_ID, ReadingCapture, ReadingRecord};
 use polarbear_vocab_domain::{DatasetImportPlan, DatasetImportStrategy, ImportedSense};
 use polarbear_vocab_storage_sqlite::{DatabasePaths, SqliteStore};
 use rusqlite::{Connection, params};
 use tempfile::TempDir;
+
+fn reading_capture(request: &str, word: &str) -> ReadingCapture {
+    ReadingCapture {
+        request_id: request.into(),
+        selected_text: word.into(),
+        sense_uid: None,
+        sentence: format!("Reading {word} today."),
+        title: "Article".into(),
+        heading: "Section".into(),
+        file_path: Some("/Documents/article.md".into()),
+        line: Some(3),
+    }
+}
+
+#[test]
+fn growth_with_multiple_senses_has_one_dataset_word_and_keeps_both_sources() {
+    let fixture = Fixture::new();
+    let store = fixture.store();
+    let dataset = store.create_dataset("Dictionary").unwrap();
+    store
+        .import_dataset(
+            &dataset.id,
+            &DatasetImportPlan {
+                entries: vec![
+                    imported_sense("growth.1", "growth", "增长；发展"),
+                    imported_sense("growth.2", "growth", "生长"),
+                ],
+            },
+            DatasetImportStrategy::AddOnly,
+        )
+        .unwrap();
+    let first = store
+        .save_capture(&reading_capture("growth-1", "growth"))
+        .unwrap();
+    assert_eq!(first.capture.sense_uid.as_deref(), Some("growth.1"));
+    Connection::open(fixture.directory.path().join("user.db"))
+        .unwrap()
+        .execute(
+            "UPDATE my_vocabulary SET added_at=1 WHERE sense_uid='growth.1'",
+            [],
+        )
+        .unwrap();
+    let mut second = reading_capture("growth-2", "growth");
+    second.sense_uid = Some("growth.2".into());
+    second.title = "Another article".into();
+    store.save_capture(&second).unwrap();
+    assert_eq!(store.list_vocabulary(0).unwrap().total, 1);
+    assert_eq!(
+        store.list_vocabulary(0).unwrap().items[0].sense_uid,
+        "growth.1",
+        "another source must not replace the original learning identity"
+    );
+    assert_eq!(
+        store.get_home(NOTEBOOK_DATASET_ID).unwrap().progress.total,
+        1
+    );
+    assert_eq!(store.list_captures(Some("growth.1")).unwrap().len(), 2);
+    let session = store
+        .start_collection(
+            &CollectionSpec::Dataset {
+                dataset_id: NOTEBOOK_DATASET_ID.into(),
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(session.total_count, 1);
+    assert!(
+        store
+            .next_question(&session.collection_id)
+            .unwrap()
+            .is_some()
+    );
+    store.remove_from_my_vocabulary("growth.1").unwrap();
+    assert_eq!(store.list_vocabulary(0).unwrap().total, 0);
+    assert_eq!(store.list_captures(Some("growth.2")).unwrap().len(), 2);
+}
+
+#[test]
+fn reading_favorite_is_a_live_dataset_with_persistent_learning_and_sources() {
+    let fixture = Fixture::new();
+    let store = fixture.store();
+    let capture = reading_capture("first", "base1");
+    let record = store.save_capture(&capture).unwrap();
+    assert_eq!(record.capture.sense_uid.as_deref(), Some("base1.n.01"));
+    assert!(store.list_captures(None).unwrap().is_empty());
+    assert_eq!(
+        store.get_home(NOTEBOOK_DATASET_ID).unwrap().progress.total,
+        1
+    );
+    let mut other = capture.clone();
+    other.request_id = "second".into();
+    other.title = "Another article".into();
+    store.save_capture(&other).unwrap();
+    assert_eq!(store.list_vocabulary(0).unwrap().total, 1);
+    assert_eq!(store.list_captures(Some("base1.n.01")).unwrap().len(), 2);
+    let session = store
+        .start_collection(
+            &CollectionSpec::Dataset {
+                dataset_id: NOTEBOOK_DATASET_ID.into(),
+            },
+            None,
+        )
+        .unwrap();
+    let question = store
+        .next_question(&session.collection_id)
+        .unwrap()
+        .unwrap();
+    store
+        .submit_answer(
+            &session.collection_id,
+            &question.question_id,
+            &question.sense_uid,
+            None,
+        )
+        .unwrap();
+    store.finish_session(&session.session_id).unwrap();
+    drop(store);
+    let store = fixture.store();
+    assert_eq!(
+        store
+            .get_home(NOTEBOOK_DATASET_ID)
+            .unwrap()
+            .progress
+            .answered,
+        1
+    );
+    store.remove_from_my_vocabulary("base1.n.01").unwrap();
+    store.save_capture(&capture).unwrap();
+    assert_eq!(
+        store.list_vocabulary(0).unwrap().total,
+        0,
+        "an old retry must not undo removal"
+    );
+    let mut recapture = capture;
+    recapture.request_id = "new-intent".into();
+    store.save_capture(&recapture).unwrap();
+    assert_eq!(store.list_vocabulary(0).unwrap().total, 1);
+    assert_eq!(
+        store
+            .get_home(NOTEBOOK_DATASET_ID)
+            .unwrap()
+            .progress
+            .answered,
+        1
+    );
+}
+
+#[test]
+fn incomplete_words_are_canonical_entries_and_old_pending_records_migrate_once() {
+    let fixture = Fixture::new();
+    let store = fixture.store();
+    let record = store
+        .save_capture(&reading_capture("unknown", "neologism"))
+        .unwrap();
+    let uid = record.capture.sense_uid.unwrap();
+    let page = store.list_vocabulary(0).unwrap();
+    assert_eq!(page.total, 1);
+    assert!(
+        page.items[0].entry.as_ref().unwrap().zh_gloss.is_empty(),
+        "do not fabricate a definition"
+    );
+    let session = store
+        .start_collection(
+            &CollectionSpec::Dataset {
+                dataset_id: NOTEBOOK_DATASET_ID.into(),
+            },
+            None,
+        )
+        .unwrap();
+    let question = store
+        .next_question(&session.collection_id)
+        .unwrap()
+        .unwrap();
+    assert!(question.self_assessment);
+    assert_eq!(question.sense_uid, uid);
+    let mut enriched = page.items[0].editable_entry.clone().unwrap();
+    enriched.gloss_zh = "新词".into();
+    enriched.quiz_prompt_zh = "新造的词".into();
+    enriched.part_of_speech = "noun".into();
+    store.update_entry(&enriched).unwrap();
+    assert_eq!(store.list_vocabulary(0).unwrap().items[0].sense_uid, uid);
+    assert_eq!(
+        store.list_vocabulary(0).unwrap().items[0]
+            .entry
+            .as_ref()
+            .unwrap()
+            .zh_gloss,
+        "新词"
+    );
+    let mut bundled = enriched.clone();
+    bundled.sense_uid = "base1.n.01".into();
+    bundled.lemma = "base1".into();
+    assert!(
+        store.update_entry(&bundled).is_err(),
+        "enrichment must not overwrite bundled dictionaries"
+    );
+    let legacy = ReadingRecord {
+        id: "legacy".into(),
+        capture: reading_capture("legacy-request", "base2"),
+        created_at: "2026-01-01T00:00:00Z".into(),
+    };
+    Connection::open(fixture.directory.path().join("user.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO reading_capture VALUES (?1, ?2, 'legacy-fingerprint', NULL, ?3)",
+            params![
+                legacy.id,
+                legacy.capture.request_id,
+                serde_json::to_string(&legacy).unwrap()
+            ],
+        )
+        .unwrap();
+    drop(store);
+    let store = fixture.store();
+    assert!(store.list_captures(None).unwrap().is_empty());
+    assert_eq!(store.list_vocabulary(0).unwrap().total, 2);
+    assert_eq!(
+        store.list_captures(Some("base2.n.01")).unwrap()[0]
+            .capture
+            .sentence,
+        legacy.capture.sentence
+    );
+    assert!(
+        fixture
+            .directory
+            .path()
+            .join("user.db.reading-backup")
+            .is_file()
+    );
+    store.remove_from_my_vocabulary("base2.n.01").unwrap();
+    drop(store);
+    assert_eq!(
+        fixture.store().list_vocabulary(0).unwrap().total,
+        1,
+        "migration must not resurrect removals"
+    );
+}
 
 #[test]
 fn dataset_crud_and_import_are_persisted() {
@@ -113,7 +352,14 @@ fn dataset_order_is_persisted_in_user_data() {
         .into_iter()
         .map(|dataset| dataset.id)
         .collect();
-    assert_eq!(ids, [second.id.clone(), first.id.clone()]);
+    assert_eq!(
+        ids,
+        [
+            second.id.clone(),
+            first.id.clone(),
+            NOTEBOOK_DATASET_ID.into()
+        ]
+    );
     drop(store);
     let reopened_ids: Vec<String> = fixture
         .store()
@@ -122,7 +368,10 @@ fn dataset_order_is_persisted_in_user_data() {
         .into_iter()
         .map(|dataset| dataset.id)
         .collect();
-    assert_eq!(reopened_ids, [second.id, first.id]);
+    assert_eq!(
+        reopened_ids,
+        [second.id, first.id, NOTEBOOK_DATASET_ID.into()]
+    );
 }
 
 #[test]

@@ -243,9 +243,7 @@ impl SqliteStore {
         let candidates = {
             let content = self.content()?;
             match spec.dataset_id() {
-                Some(dataset_id) => {
-                    read_model::dataset_sense_uids(&content, dataset_id).map_err(database_error)?
-                }
+                Some(dataset_id) => self.dataset_words(&content, dataset_id)?,
                 None => match spec {
                     CollectionSpec::Custom { sense_uids } => sense_uids.clone(),
                     CollectionSpec::MyVocabulary => self.available_vocabulary_uids(&content)?,

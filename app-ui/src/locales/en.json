@@ -1,4 +1,17 @@
 {
+  "vocabulary.incomplete": "Definition not yet available. You can practise this word and complete its details later.",
+  "vocabulary.edit": "Edit word details",
+  "vocabulary.saveEntry": "Save details",
+  "vocabulary.field.partOfSpeech": "Part of speech",
+  "vocabulary.field.glossZh": "Chinese definition",
+  "vocabulary.field.quizPromptZh": "Quiz prompt",
+  "vocabulary.field.ipaUs": "US pronunciation (IPA)",
+  "vocabulary.field.ipaUk": "UK pronunciation (IPA)",
+  "vocabulary.field.exampleEn": "English example",
+  "vocabulary.field.exampleZh": "Chinese example",
+  "study.selfAssessment": "Recall this word, then record your own assessment. Dictionary details may be incomplete.",
+  "study.recalled": "I remember this word",
+  "study.notRecalled": "I need to practise this word",
   "vocabulary.title": "My Vocabulary Notebook",
   "vocabulary.count": "Saved entries: {count}",
   "vocabulary.empty": "No saved words yet.",
@@ -234,6 +247,6 @@
   "error.lexiconLoading": "Loading Polarbear Lexicon…",
   "reading.importWords": "Import reading words",
   "reading.transferFile": "Polarbear reading transfer",
-  "reading.importedWords": "Imported {count} reading records. Choose dictionary meanings under Saved for later to add them to My Vocabulary. Reimporting the same file does not duplicate records.",
+  "reading.importedWords": "Added {count} reading records to your vocabulary notebook. You can start practising now. Reimporting the same file does not duplicate records.",
   "reading.importFailed": "Could not finish importing. Use a Polarbear reading export and check storage access. Retrying the same file is safe."
 }

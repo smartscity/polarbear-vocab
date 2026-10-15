@@ -66,6 +66,7 @@ export interface QuestionOption {
 }
 
 export interface QuizQuestion {
+  selfAssessment?: boolean;
   questionId: string;
   senseUid: string;
   promptZh: string;

@@ -10,10 +10,11 @@ fn fixture(directory: &std::path::Path) -> DatabasePaths {
     };
     let content = Connection::open(&paths.content).unwrap();
     content.execute_batch(
-        "CREATE TABLE word(id INTEGER PRIMARY KEY, lemma TEXT);
-         CREATE TABLE sense(id INTEGER PRIMARY KEY, uid TEXT UNIQUE, word_id INTEGER, pos TEXT, zh_gloss TEXT);
+        "CREATE TABLE source(id INTEGER PRIMARY KEY, name TEXT);
+         CREATE TABLE word(id INTEGER PRIMARY KEY, lemma TEXT);
+         CREATE TABLE sense(id INTEGER PRIMARY KEY, uid TEXT UNIQUE, word_id INTEGER, pos TEXT, zh_gloss TEXT, source_id INTEGER, quiz_prompt_zh TEXT);
          CREATE TABLE pronunciation(sense_id INTEGER, accent TEXT, ipa TEXT);
-         CREATE TABLE example(sense_id INTEGER, is_primary INTEGER, sentence_en TEXT);",
+         CREATE TABLE example(sense_id INTEGER, is_primary INTEGER, sentence_en TEXT, sentence_zh TEXT);",
     ).unwrap();
     for id in 1..=105 {
         content
@@ -24,7 +25,7 @@ fn fixture(directory: &std::path::Path) -> DatabasePaths {
             .unwrap();
         content
             .execute(
-                "INSERT INTO sense VALUES (?1, ?2, ?1, 'noun', 'definition')",
+                "INSERT INTO sense VALUES (?1, ?2, ?1, 'noun', 'definition', NULL, 'definition')",
                 params![id, format!("sense-{id:03}")],
             )
             .unwrap();
