@@ -43,7 +43,9 @@ Both commands rebuild and package the same full `content.db` used by macOS. A ne
 - Mistakes: select a filter and choose **Practice this set**.
 - Settings: choose language, appearance, voice, rate, and export/import backup.
 
-Study keys: `1`–`4` answer, `Space` next, `R` speak word, `S` speak example, `Esc` exit.
+Study counts a spelling once even if a CSV includes several meanings or case variants. Lexicon and CSV export retain each meaning. When there are too few distinct choices, you can mark whether you recalled the word.
+
+Use `1`–`4` to answer, `Space` to advance, `R` to hear the word, `S` to hear an available example and `Esc` to exit. Space activates a focused button. Exiting ends the session after the current answer is saved. If saving fails, retry on the same question. Home offers Resume for an interrupted session.
 
 ## macOS menu bar and selected text
 
@@ -53,13 +55,15 @@ Select English text in another macOS app, right-click, then choose Services → 
 
 ## Backup
 
-Settings → Data → **Export Backup**. Restore with **Import Backup**. Restore automatically backs up current data first. The app remains offline and has no account or cloud sync.
+Settings → Data → **Export Backup**. Use **Import Backup** for recovery. Restoring replaces your vocabulary, articles, settings and learning history with the contents of the backup. The app saves a recovery copy first. The receiving device keeps its own sync identity so you can continue exchanging changes with the other device.
 
 ## Sync macOS and iPhone
 
 Use Settings → Device sync. Export Changes on macOS, transfer the `.polarbear-vocab-sync` file with AirDrop, Files, or iCloud Drive, then Import Changes on iPhone. Export Changes on iPhone and import that file on macOS to complete the two-way merge. Repeat the same two directions after either device changes data.
 
-Sync merges custom datasets, articles and translations, My Vocabulary, and answer history. Preloaded datasets already ship with both apps and are not copied. Re-importing a package is safe. Concurrent dataset or article edits are retained as conflict copies, and each import creates a restorable pre-sync backup. Backup/Restore still replaces all data and is intended for disaster recovery; it is not device sync.
+Sync merges custom datasets, articles and translations, My Vocabulary, and answer history. Both apps already include the preloaded datasets. Concurrent edits to a dataset or article produce a conflict copy. Each new package creates a recovery copy before changes are applied. Importing the same package twice skips the second copy.
+
+If one device removes a word while the other saves it again before seeing the removal, the word stays saved. To remove it from both devices, complete the exchange, remove it again and sync. Renaming a shared snapshot preserves locally edited reading definitions.
 
 ## Startup issues
 

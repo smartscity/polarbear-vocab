@@ -97,14 +97,16 @@ There is no GitHub import, online catalog, or network request.
 
 1. The user selects Unseen, Mistakes, or All and chooses 10, 20, or 50 words.
 2. Resolve that collection from the selected dataset and answer history, randomize eligible items with the new session UUID, then apply the session limit. Mistake collections keep severity priority.
-3. Build a question with one Chinese prompt and exactly four unique English options. Option placement is pseudo-random per question but deterministic for submission validation.
+3. Build a question with one Chinese prompt and four distinct English choices when available. Otherwise use two self-assessment choices. Both refer to the same sense UID and use distinct option IDs. Option placement is pseudo-random per question but deterministic for submission validation.
 4. Validate the selected option against the active question.
 5. Write one answer-history event, measured answer latency, and checkpoint transactionally; stale or repeated submissions cannot create duplicates.
 6. Return correctness, whether the word is new, the correct sense, pronunciation, gloss, and example.
 7. Show answered/correct/wrong/new totals and allow immediate practice of this session's mistakes.
 8. Recompute home and mistake views from recorded history.
 
-After an answer, tapping or clicking any non-action area advances to the next question; pronunciation, example, exit, and explicit Next controls retain their own actions. Study keyboard controls are `1`–`4`, `Space`, `R`, `S`, and `Esc`. Speech uses the operating system voice and never calls a cloud service.
+Dataset practice, progress, mistakes, first encounters and daily unique counts group spellings with SQLite `lower(lemma)`. Search, export, `word_stat` and immutable answers retain each sense UID. During a rebuild, missing senses remain distinct by UID. The first event for a spelling is ordered by timestamp and event ID. Startup corrects older aggregates once under the user database migration backup.
+
+After an answer, tapping or clicking any non-action area advances to the next question. Pronunciation, example, exit, and explicit Next controls retain their own actions. Study keyboard controls are `1`–`4`, `Space`, `R`, `S`, and `Esc`. Speech uses the operating system voice and never calls a cloud service.
 
 ## 6. UI design
 
@@ -176,7 +178,9 @@ user.db
 
 The manifest contains `schema_version`, `app_version`, and `created_at`. Export uses SQLite's online backup API so WAL data is included consistently. Import rejects unknown entries, oversized files, invalid manifests, and incompatible database schemas. Before restore, the current databases are automatically exported; both restored databases remain behind the repository boundary.
 
-Application startup creates at most one managed automatic backup per 24 hours. Settings lists each restorable version with its creation time, size, and reason (`automatic` or `preRestore`) and can restore it directly. Managed versions live in the private `backups` directory and retain the newest 10 files. Manual exports remain user-owned files and are not deleted by retention.
+Restore validates and migrates the extracted copy, resolves pending reading entries and rebuilds statistics before replacing live data. The receiving installation keeps its device identity and monotonic revision and peer cursors. When identities differ, the receiver rebuilds outgoing changes from the restored business records and discards the donor's transport metadata. Error recovery restores the exact safety snapshot without applying this reconciliation.
+
+Application startup creates at most one managed automatic backup per 24 hours. Settings lists each restorable version with its creation time, size, and reason (`automatic`, `preRestore` or `preSync`) and can restore it directly. Managed versions live in the private `backups` directory. Retention protects the current copy and keeps up to 10 valid archives. Manual exports remain user-owned files.
 
 ## 10. iPhone native behavior
 
@@ -204,7 +208,9 @@ The transport is a user-controlled `.polarbear-vocab-sync` ZIP through the macOS
 
 Preloaded datasets are not copied; both devices receive them from the app bundle and refer to stable dataset and sense IDs. A custom dataset is the merge unit because its current senses do not have independent revision metadata. Articles remain independent merge units. Immutable `review_event` records merge by event UUID, while rebuildable statistics are recomputed after import. Imports are idempotent by package UUID. Mutable entries at or below the last received cursor for their source and database are skipped, even when a different package UUID carries the same revision. Acknowledgements still advance, and immutable events merge by UUID. Uncontested changes replace older revisions; a concurrent dataset or article edit is preserved as a clearly named conflict copy instead of silently losing either version. Tombstones remain in the change journal until the peer acknowledges their cursors.
 
-Import first creates a managed `preSync` recovery version, validates archive shape, manifest fields, size limits, and SHA-256 digests, then applies records through repository merge operations. Content and user writes are transactional within their databases; any later failure restores both databases from the recovery version. It never replaces either live database with the peer's database during a successful merge. Settings reports pending changes, known peers, progress, merge counts, and the last sync time.
+When a new package carries the same answer UUID with different immutable fields, the entire import fails. A dataset snapshot can reference a bundled or local reading sense without replacing its owner or definition. A concurrent vocabulary save wins over a removal of the same sense. A removal made after seeing that save propagates normally.
+
+Import validates archive structure, size limits and SHA-256 digests first. It locks content then user data, checks package identity and revisions, and creates a managed `preSync` recovery version for a new package. Each database has its own transaction. The locks cover both writes and any rollback on a reported error. Settings reports pending changes, known peers, progress, merge counts, and the last sync time.
 
 One complete exchange is: macOS Export Changes → iPhone Import Changes → iPhone Export Changes → macOS Import Changes. The same sequence is repeated after either side changes data. A later automatic Apple-only transport may exchange the identical packages through an iCloud Drive app container when the app enters the foreground. That phase requires Apple iCloud entitlements and signing; the merge model and file format remain transport-independent.
 
