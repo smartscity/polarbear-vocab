@@ -346,10 +346,21 @@ fn rebuild_statistics(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
          ) SELECT date(answered_at / 1000, 'unixepoch', 'localtime'), COUNT(*),
            SUM(correct), SUM(NOT correct), COUNT(DISTINCT sense_uid), MAX(answered_at)
          FROM review_event GROUP BY date(answered_at / 1000, 'unixepoch', 'localtime');
+         WITH attempts AS (
+           SELECT session_id, correct,
+             ROW_NUMBER() OVER (PARTITION BY sense_uid ORDER BY answered_at, id) AS ordinal
+           FROM review_event
+         ), totals AS (
+           SELECT session_id, COUNT(*) AS attempts, SUM(correct) AS correct,
+             SUM(ordinal = 1) AS new_words
+           FROM attempts GROUP BY session_id
+         )
          UPDATE study_session SET
-           attempt_count = (SELECT COUNT(*) FROM review_event WHERE session_id = study_session.id),
-           correct_count = (SELECT COUNT(*) FROM review_event WHERE session_id = study_session.id AND correct = 1),
-           wrong_count = (SELECT COUNT(*) FROM review_event WHERE session_id = study_session.id AND correct = 0);",
+           attempt_count = totals.attempts,
+           correct_count = totals.correct,
+           wrong_count = totals.attempts - totals.correct,
+           new_word_count = totals.new_words
+         FROM totals WHERE study_session.id = totals.session_id;",
     )
 }
 

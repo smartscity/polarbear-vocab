@@ -21,12 +21,13 @@ pub(super) fn record_answer(
     store: &SqliteStore,
     write: AnswerWrite<'_>,
 ) -> Result<bool, ApplicationError> {
-    let answered_at = Utc::now().timestamp_millis();
-    let local_date = Local::now().date_naive().to_string();
+    let now = Utc::now();
+    let answered_at = now.timestamp_millis();
+    let local_date = now.with_timezone(&Local).date_naive().to_string();
     let event_id = Uuid::new_v4().to_string();
     let mut user = store.user()?;
     schema::in_immediate_transaction(&mut user, |transaction| {
-        ensure_unanswered(transaction, write.collection_id, write.ordinal)?;
+        ensure_unanswered(transaction, &write)?;
         let was_new = transaction
             .query_row(
                 "SELECT 1 FROM word_stat WHERE sense_uid = ?1",
@@ -45,7 +46,7 @@ pub(super) fn record_answer(
     })
     .map_err(|error| match error {
         rusqlite::Error::QueryReturnedNoRows => {
-            ApplicationError::Conflict("question was already answered".to_owned())
+            ApplicationError::Conflict("question is no longer active".to_owned())
         }
         other => database_error(other),
     })
@@ -53,13 +54,14 @@ pub(super) fn record_answer(
 
 fn ensure_unanswered(
     transaction: &Transaction<'_>,
-    session_id: &str,
-    ordinal: u32,
+    write: &AnswerWrite<'_>,
 ) -> rusqlite::Result<()> {
     transaction.query_row(
-        "SELECT 1 FROM session_item
-         WHERE session_id = ?1 AND ordinal = ?2 AND answered = 0",
-        params![session_id, ordinal],
+        "SELECT 1 FROM session_item item
+         JOIN study_session session ON session.id = item.session_id
+         WHERE item.session_id = ?1 AND item.ordinal = ?2 AND item.sense_uid = ?3
+           AND item.answered = 0 AND session.ended_at IS NULL",
+        params![write.collection_id, write.ordinal, write.sense_uid],
         |_| Ok(()),
     )
 }

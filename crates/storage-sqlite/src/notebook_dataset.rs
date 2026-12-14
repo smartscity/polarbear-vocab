@@ -1,9 +1,21 @@
 //! A live dataset projection over the existing vocabulary membership, never a second word list.
 use polarbear_vocab_application::ApplicationError;
 use polarbear_vocab_domain::{DatasetSummary, NOTEBOOK_DATASET_ID};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 
 use crate::{SqliteStore, database_error, read_model};
+
+pub(crate) struct NotebookMember {
+    pub uid: String,
+    pub added_at: i64,
+    available: bool,
+}
+
+impl NotebookMember {
+    pub fn available_uid(self) -> Option<String> {
+        self.available.then_some(self.uid)
+    }
+}
 
 impl SqliteStore {
     pub(crate) fn word_senses(&self, uid: &str) -> Result<Vec<String>, ApplicationError> {
@@ -27,39 +39,54 @@ impl SqliteStore {
     pub(crate) fn notebook_members(
         &self,
         content: &Connection,
-    ) -> Result<Vec<(String, i64)>, ApplicationError> {
-        let rows = {
-            let user = self.user()?;
-            let mut statement = user
-                .prepare("SELECT sense_uid, added_at FROM my_vocabulary ORDER BY added_at, rowid")
-                .map_err(database_error)?;
-            let rows = statement
-                .query_map([], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-                })
-                .map_err(database_error)?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()
-                .map_err(database_error)?
-        };
+    ) -> Result<Vec<NotebookMember>, ApplicationError> {
+        // Pass the membership snapshot across the two connections in a single bound value.
+        let saved: String = self
+            .user()?
+            .query_row(
+                "SELECT json_group_array(json_array(sense_uid, added_at) ORDER BY added_at, rowid)
+             FROM my_vocabulary",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(database_error)?;
+        let mut query = content
+            .prepare(
+                "SELECT m.value->>0, m.value->>1, lower(w.lemma)
+             FROM json_each(?1) m
+             LEFT JOIN sense s ON s.uid=(m.value->>0)
+             LEFT JOIN word w ON w.id=s.word_id ORDER BY m.key",
+            )
+            .map_err(database_error)?;
+        let mut rows = query.query([saved]).map_err(database_error)?;
         // Keep the first saved sense stable when later articles contribute another sense.
         let mut identities = std::collections::HashSet::new();
         let mut members = Vec::new();
-        let mut query = content
-            .prepare(
-                "SELECT lower(w.lemma) FROM sense s JOIN word w ON w.id=s.word_id WHERE s.uid=?1",
-            )
-            .map_err(database_error)?;
-        for (uid, added_at) in rows {
-            let lemma: Option<String> = query
-                .query_row([&uid], |row| row.get(0))
-                .optional()
-                .map_err(database_error)?;
-            if identities.insert(lemma.unwrap_or_else(|| format!("missing:{uid}"))) {
-                members.push((uid, added_at));
+        while let Some(row) = rows.next().map_err(database_error)? {
+            let lemma: Option<String> = row.get(2).map_err(database_error)?;
+            let available = lemma.is_some();
+            if lemma.is_none_or(|lemma| identities.insert(lemma)) {
+                members.push(NotebookMember {
+                    uid: row.get(0).map_err(database_error)?,
+                    added_at: row.get(1).map_err(database_error)?,
+                    available,
+                });
             }
         }
-        members.sort_by_key(|(_, added_at)| std::cmp::Reverse(*added_at));
+        members
+            .sort_unstable_by(|a, b| b.added_at.cmp(&a.added_at).then_with(|| a.uid.cmp(&b.uid)));
         Ok(members)
+    }
+
+    pub(crate) fn available_vocabulary_uids(
+        &self,
+        content: &Connection,
+    ) -> Result<Vec<String>, ApplicationError> {
+        Ok(self
+            .notebook_members(content)?
+            .into_iter()
+            .filter_map(NotebookMember::available_uid)
+            .collect())
     }
 
     pub(crate) fn dataset_words(

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { LexiconEntry } from "../../lib/commands";
 
+export const NOTEBOOK_DATASET_ID = "polarbear:my-vocabulary";
 export const VOCABULARY_CHANGED_EVENT = "vocabulary-changed";
 
 export interface VocabularyItem {

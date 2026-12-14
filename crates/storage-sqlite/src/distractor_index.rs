@@ -13,32 +13,24 @@ pub fn refresh_for(
     transaction: &Transaction<'_>,
     prompt_sense_uids: &[String],
 ) -> rusqlite::Result<()> {
+    if prompt_sense_uids.is_empty() {
+        return Ok(());
+    }
     let candidates = load_candidates(transaction)?;
+    let by_uid: std::collections::HashMap<_, _> = candidates
+        .iter()
+        .map(|candidate| (candidate.sense_uid.as_str(), candidate))
+        .collect();
     for prompt_uid in prompt_sense_uids {
-        let Some(prompt) = candidates.iter().find(|item| item.sense_uid == *prompt_uid) else {
+        let Some(prompt) = by_uid.get(prompt_uid.as_str()) else {
             return Err(rusqlite::Error::QueryReturnedNoRows);
         };
-        let mut ranked: Vec<(&Candidate, (u8, usize, &str))> = candidates
-            .iter()
-            .filter(|candidate| eligible(prompt, candidate))
-            .map(|candidate| {
-                let different_pos = u8::from(candidate.part_of_speech != prompt.part_of_speech);
-                let length_delta = candidate.lemma.len().abs_diff(prompt.lemma.len());
-                (
-                    candidate,
-                    (different_pos, length_delta, candidate.sense_uid.as_str()),
-                )
-            })
-            .collect();
-        ranked.sort_by_key(|(_, rank)| *rank);
-        if ranked.len() < 3 {
-            return Err(rusqlite::Error::InvalidQuery);
-        }
         transaction.execute(
             "DELETE FROM distractor_edge WHERE prompt_sense_uid = ?1",
             [prompt_uid],
         )?;
-        for (index, (candidate, _)) in ranked.into_iter().take(3).enumerate() {
+        // With fewer than three choices, the study engine uses self-assessment.
+        for (index, candidate) in best_choices(prompt, &candidates).enumerate() {
             transaction.execute(
                 "INSERT INTO distractor_edge(
                     prompt_sense_uid, candidate_sense_uid, score, reason
@@ -48,6 +40,36 @@ pub fn refresh_for(
         }
     }
     Ok(())
+}
+
+fn best_choices<'a>(
+    prompt: &Candidate,
+    candidates: &'a [Candidate],
+) -> impl Iterator<Item = &'a Candidate> {
+    // Keep only the best three distinct words instead of sorting the whole lexicon per prompt.
+    let mut best = Vec::with_capacity(4);
+    for candidate in candidates {
+        let rank = (
+            candidate.part_of_speech != prompt.part_of_speech,
+            candidate.lemma.len().abs_diff(prompt.lemma.len()),
+            candidate.sense_uid.as_str(),
+        );
+        let index = best.partition_point(|(other_rank, _)| *other_rank < rank);
+        if index == 3 || !eligible(prompt, candidate) {
+            continue;
+        }
+        if let Some(previous) = best.iter().position(|(_, other): &(_, &Candidate)| {
+            other.lemma.eq_ignore_ascii_case(&candidate.lemma)
+        }) {
+            if previous < index {
+                continue;
+            }
+            best.remove(previous);
+        }
+        best.insert(index, (rank, candidate));
+        best.truncate(3);
+    }
+    best.into_iter().map(|(_, candidate)| candidate)
 }
 
 fn load_candidates(transaction: &Transaction<'_>) -> rusqlite::Result<Vec<Candidate>> {

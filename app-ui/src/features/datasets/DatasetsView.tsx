@@ -10,6 +10,7 @@ import { useI18n } from "../../lib/i18n";
 import { ImportPreview } from "./ImportPreview";
 import { DatasetList } from "./DatasetList";
 import { useDatasetController } from "./useDatasetController";
+import { NOTEBOOK_DATASET_ID } from "../vocabulary/vocabularyCommands";
 import { VocabularyNotebook } from "../vocabulary/VocabularyNotebook";
 
 interface DatasetsViewProps {
@@ -19,13 +20,11 @@ interface DatasetsViewProps {
   onChanged: (preferredDatasetId?: string) => Promise<void>;
   onStart: (datasetId: string) => void;
   onError: (error: unknown) => void;
-  onPracticeVocabulary: () => Promise<void>;
 }
 
 export function DatasetsView(props: DatasetsViewProps) {
   const { t } = useI18n();
-  const notebookId = "polarbear:my-vocabulary";
-  const showVocabulary = !props.selectedDatasetId || props.selectedDatasetId === notebookId;
+  const showVocabulary = !props.selectedDatasetId || props.selectedDatasetId === NOTEBOOK_DATASET_ID;
   const controller = useDatasetController({
     ...props,
     onChanged: props.onChanged,
@@ -46,9 +45,9 @@ export function DatasetsView(props: DatasetsViewProps) {
         <ProgressStatus label={t(`dataset.importStatus.${controller.importPhase}`)} />
       ) : null}
       <div className="dataset-layout">
-        <DatasetList busy={controller.busy} datasets={props.datasets.map((dataset) => dataset.id === notebookId ? { ...dataset, name: t("vocabulary.title") } : dataset)} onReorder={controller.reorder}
-          onSelect={props.onSelect} selectedId={showVocabulary ? notebookId : props.selectedDatasetId} />
-        {showVocabulary ? <VocabularyNotebook onPractice={async () => props.onStart(notebookId)} /> : controller.selected ? <DatasetDetail busy={controller.busy} dataset={controller.selected} importPhase={controller.importPhase} notice={controller.notice} onDelete={() => controller.setDeleteOpen(true)} onExport={controller.exportCsv} onImport={controller.chooseCsv} onRename={controller.beginRename} onStart={props.onStart} /> : <EmptyState>{t("dataset.select")}</EmptyState>}
+        <DatasetList busy={controller.busy} datasets={props.datasets.map((dataset) => dataset.id === NOTEBOOK_DATASET_ID ? { ...dataset, name: t("vocabulary.title") } : dataset)} onReorder={controller.reorder}
+          onSelect={props.onSelect} selectedId={showVocabulary ? NOTEBOOK_DATASET_ID : props.selectedDatasetId} />
+        {showVocabulary ? <VocabularyNotebook onPractice={async () => props.onStart(NOTEBOOK_DATASET_ID)} /> : controller.selected ? <DatasetDetail busy={controller.busy} dataset={controller.selected} importPhase={controller.importPhase} notice={controller.notice} onDelete={() => controller.setDeleteOpen(true)} onExport={controller.exportCsv} onImport={controller.chooseCsv} onRename={controller.beginRename} onStart={props.onStart} /> : <EmptyState>{t("dataset.select")}</EmptyState>}
       </div>
       {controller.pendingImport ? <ImportPreview busy={controller.busy} importing={controller.importPhase === "importing"} onCancel={() => controller.setPendingImport(null)} onConfirm={controller.confirmImport} onStrategyChange={controller.setImportStrategy} pending={controller.pendingImport} strategy={controller.importStrategy} /> : null}
       <RenameDialog controller={controller} />

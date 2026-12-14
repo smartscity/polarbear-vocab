@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { VOCABULARY_CHANGED_EVENT } from "../features/vocabulary/vocabularyCommands";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { subscribeToVocabularyUpdates } from "../features/vocabulary/vocabularyUpdates";
+import { NOTEBOOK_DATASET_ID } from "../features/vocabulary/vocabularyCommands";
 
 import { browserAppInfo } from "./branding";
 import {
@@ -14,63 +14,84 @@ import {
 
 export function useAppData() {
   const [appInfo, setAppInfo] = useState<AppInfo>(browserAppInfo);
-  const [datasets, setDatasets] = useState<DatasetSummary[]>([]);
-  const [selectedDatasetId, setSelectedDatasetId] = useState("");
-  const [home, setHome] = useState<HomeDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const reportError = useCallback((reason: unknown) => setError(String(reason)), []);
-
-  const refreshHome = useCallback(async (datasetId: string) => {
-    setHome(await getHome(datasetId));
-  }, []);
-
-  const refreshDatasets = useCallback(async (preferredDatasetId?: string) => {
-    const available = await listDatasets();
-    setDatasets(available);
-    const preferredExists = available.some((dataset) => dataset.id === preferredDatasetId);
-    const nextId = preferredExists ? preferredDatasetId ?? "" : available[0]?.id ?? "";
-    setSelectedDatasetId(nextId);
-    if (nextId) await refreshHome(nextId);
-    else setHome(null);
-  }, [refreshHome]);
-
-  const changeDataset = useCallback(async (datasetId: string) => {
-    setSelectedDatasetId(datasetId);
-    await refreshHome(datasetId).catch(reportError);
-  }, [refreshHome, reportError]);
+  const data = useDatasets(reportError);
 
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
     let active = true;
-    let stop: (() => void) | undefined;
-    const refresh = () => { void listDatasets().then((available) => {
-      if (active) setDatasets(available);
-    }).catch((error: unknown) => { if (active) reportError(error); }); };
-    window.addEventListener("focus", refresh);
-    void listen(VOCABULARY_CHANGED_EVENT, refresh).then((unlisten) => {
-      if (active) stop = unlisten; else unlisten();
-    }).catch(reportError);
-    return () => { active = false; stop?.(); window.removeEventListener("focus", refresh); };
+    void getAppInfo()
+      .then((info) => { if (active) setAppInfo(info); })
+      .catch((error: unknown) => { if (active) reportError(error); });
+    return () => { active = false; };
+  }, [reportError]);
+
+  return { appInfo, ...data, error, reportError, setError };
+}
+
+function useDatasets(reportError: (error: unknown) => void) {
+  const [datasets, setDatasets] = useState<DatasetSummary[]>([]);
+  const [selection, setSelection] = useState({ id: "" });
+  const [home, setHome] = useState<HomeDto | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const request = useRef(0);
+  const changeDataset = useCallback((id: string) => {
+    setSelection({ id });
+    setHome(null);
+    setLoadFailed(false);
+  }, []);
+  const refreshDatasets = useCallback(async (preferredId?: string, vocabularyOnly = false) => {
+    const revision = ++request.current;
+    try {
+      const available = await listDatasets();
+      if (revision !== request.current) return;
+      setDatasets(available);
+      setSelection((current) => {
+        const id = available.find((item) => item.id === (preferredId ?? current.id))?.id ?? available[0]?.id ?? "";
+        if (vocabularyOnly && id === current.id && id !== NOTEBOOK_DATASET_ID) return current;
+        return { id };
+      });
+    } catch (error) {
+      if (revision === request.current) {
+        setLoadFailed(true);
+        reportError(error);
+      }
+    }
   }, [reportError]);
 
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
-    void getAppInfo()
-      .then((info) => setAppInfo(info))
-      .then(() => refreshDatasets())
-      .catch(reportError);
+    const update = () => { void refreshDatasets(undefined, true); };
+    update();
+    const unsubscribe = subscribeToVocabularyUpdates(update, reportError);
+    return () => {
+      ++request.current;
+      unsubscribe();
+    };
   }, [refreshDatasets, reportError]);
 
+  useEffect(() => {
+    if (!selection.id) return;
+    let active = true;
+    setLoadFailed(false);
+    void getHome(selection.id)
+      .then((next) => { if (active) setHome(next); })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setLoadFailed(true);
+        reportError(error);
+      });
+    return () => { active = false; };
+  }, [reportError, selection]);
+
+  const selectedDatasetId = selection.id;
   return {
-    appInfo,
     changeDataset,
     datasets,
-    error,
-    home,
+    home: home?.dataset.id === selectedDatasetId ? home : null,
+    loadFailed,
     refreshDatasets,
-    refreshHome,
-    reportError,
     selectedDatasetId,
-    setError,
   };
 }

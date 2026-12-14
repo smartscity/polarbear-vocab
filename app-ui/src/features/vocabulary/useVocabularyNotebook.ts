@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { removeFromMyVocabulary } from "../../lib/commands";
-import { listMyVocabulary, VOCABULARY_CHANGED_EVENT, type VocabularyPage } from "./vocabularyCommands";
+import { subscribeToVocabularyUpdates } from "./vocabularyUpdates";
+import { listMyVocabulary, type VocabularyPage } from "./vocabularyCommands";
 
 export function useVocabularyNotebook() {
   const [page, setPage] = useState<VocabularyPage | null>(null);
@@ -31,25 +31,12 @@ export function useVocabularyNotebook() {
 
   useEffect(() => {
     mounted.current = true;
-    const update = () => { void refresh(); };
-    const visible = () => { if (document.visibilityState === "visible") update(); };
-    update();
-    window.addEventListener("focus", update);
-    document.addEventListener("visibilitychange", visible);
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    if ("__TAURI_INTERNALS__" in window) {
-      void listen(VOCABULARY_CHANGED_EVENT, update).then((stop) => {
-        if (disposed) stop(); else unlisten = stop;
-      }).catch(() => { /* Focus and explicit refresh remain available if event setup fails. */ });
-    }
+    void refresh();
+    const unsubscribe = subscribeToVocabularyUpdates(() => { void refresh(); });
     return () => {
       mounted.current = false;
-      disposed = true;
       ++request.current;
-      unlisten?.();
-      window.removeEventListener("focus", update);
-      document.removeEventListener("visibilitychange", visible);
+      unsubscribe();
     };
   }, [refresh]);
 

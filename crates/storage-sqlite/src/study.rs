@@ -81,7 +81,8 @@ impl StudyPort for SqliteStore {
                         (SELECT COUNT(*) FROM session_item WHERE session_id = ?1 AND answered = 1),
                         (SELECT COUNT(*) FROM session_item WHERE session_id = ?1)
                  FROM session_item item
-                 WHERE item.session_id = ?1 AND item.answered = 0
+                 JOIN study_session session ON session.id = item.session_id
+                 WHERE item.session_id = ?1 AND item.answered = 0 AND session.ended_at IS NULL
                  ORDER BY item.ordinal
                  LIMIT 1",
                 [collection_id],
@@ -319,7 +320,7 @@ impl SqliteStore {
                         session.collection_type
                  FROM session_item item
                  JOIN study_session session ON session.id = item.session_id
-                 WHERE item.session_id = ?1 AND item.answered = 0
+                 WHERE item.session_id = ?1 AND item.answered = 0 AND session.ended_at IS NULL
                  ORDER BY item.ordinal LIMIT 1",
                 [collection_id],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),

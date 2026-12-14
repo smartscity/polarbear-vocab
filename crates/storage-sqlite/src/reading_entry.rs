@@ -4,7 +4,7 @@ use polarbear_vocab_domain::{ImportedSense, ReadingCapture};
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
-use crate::{SqliteStore, database_error, datasets, schema};
+use crate::{SqliteStore, database_error, schema, sense_write};
 
 impl SqliteStore {
     pub(crate) fn reading_entry(
@@ -43,7 +43,7 @@ impl SqliteStore {
                 gloss_zh: String::new(), ipa_us: String::new(), ipa_uk: String::new(),
                 example_en: String::new(), example_zh: String::new(),
             };
-            datasets::upsert_sense(tx, &entry, source)?;
+            sense_write::upsert_sense(tx, &entry, source)?;
             Ok(entry.sense_uid)
         }).map_err(database_error)
     }

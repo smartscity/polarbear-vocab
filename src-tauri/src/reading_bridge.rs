@@ -149,8 +149,7 @@ mod local {
                     );
                     let reply = handle(&app.state::<AppRuntime>(), request);
                     if saving && reply.get("result").is_some() {
-                        use tauri::Emitter;
-                        let _ = app.emit("vocabulary-changed", ());
+                        crate::commands::notify_vocabulary_changed(app);
                     }
                     reply
                 }

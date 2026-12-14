@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-use crate::sync_models::{ContentSyncPayload, SyncManifest, UserSyncPayload};
+use crate::sync_models::{ContentSyncPayload, SyncCursor, SyncManifest, UserSyncPayload};
 
 const MAX_JSON_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -15,6 +15,42 @@ pub struct SyncPackage {
     pub manifest: SyncManifest,
     pub content: ContentSyncPayload,
     pub user: UserSyncPayload,
+}
+
+impl SyncPackage {
+    // Multiple packages can include the same revision until the other device acknowledges it.
+    // Keep the manifest even for an empty delta so that acknowledgements still advance.
+    pub fn retain_unseen(&mut self, received: SyncCursor) -> Result<(), ApplicationError> {
+        let content = 1..=self.manifest.content_cursor;
+        let user = 1..=self.manifest.user_cursor;
+        if self.content.datasets.iter().any(|d| {
+            !content.contains(&d.revision) || d.id == polarbear_vocab_domain::NOTEBOOK_DATASET_ID
+        }) || self
+            .user
+            .articles
+            .iter()
+            .any(|a| !user.contains(&a.revision) || a.id.starts_with("builtin."))
+            || self
+                .user
+                .vocabulary
+                .iter()
+                .any(|v| !user.contains(&v.revision))
+            || self
+                .user
+                .review_events
+                .iter()
+                .any(|e| !user.contains(&e.revision))
+        {
+            return Err(invalid("invalid revision or reserved identity"));
+        }
+        self.content
+            .datasets
+            .retain(|d| d.revision > received.content);
+        self.user.articles.retain(|a| a.revision > received.user);
+        self.user.vocabulary.retain(|v| v.revision > received.user);
+        // Immutable answers merge by event UUID, even after restoration of an older backup.
+        Ok(())
+    }
 }
 
 pub fn digest(bytes: &[u8]) -> String {

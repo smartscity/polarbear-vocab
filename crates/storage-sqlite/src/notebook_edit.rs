@@ -1,5 +1,5 @@
 //! Edit locally created dictionary entries without mutating shared bundled senses or their identity.
-use crate::{SqliteStore, database_error, datasets, distractor_index, schema};
+use crate::{SqliteStore, database_error, distractor_index, schema, sense_write};
 use polarbear_vocab_application::ApplicationError;
 use polarbear_vocab_domain::ImportedSense;
 use rusqlite::{Connection, OptionalExtension};
@@ -45,7 +45,7 @@ impl SqliteStore {
                 [&entry.sense_uid],
                 |row| row.get(0),
             )?;
-            datasets::upsert_sense(tx, entry, source)?;
+            sense_write::upsert_sense(tx, entry, source)?;
             distractor_index::refresh_for(tx, std::slice::from_ref(&entry.sense_uid))?;
             Ok(())
         })

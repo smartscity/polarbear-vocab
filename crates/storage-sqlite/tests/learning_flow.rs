@@ -150,6 +150,69 @@ fn invalid_option_does_not_write_answer_history() {
 }
 
 #[test]
+fn finishing_a_session_invalidates_pending_questions_and_late_submissions() {
+    let fixture = Fixture::new();
+    let store = fixture.store();
+    let session = store
+        .start_collection(
+            &CollectionSpec::Dataset {
+                dataset_id: "test".to_owned(),
+            },
+            Some(2),
+        )
+        .unwrap();
+    let id = &session.collection_id;
+    let question = store.next_question(id).unwrap().unwrap();
+    store.finish_session(id).unwrap();
+    assert!(
+        store
+            .submit_answer(id, &question.question_id, &question.sense_uid, None)
+            .is_err()
+    );
+    assert!(store.next_question(id).unwrap().is_none());
+    assert!(store.resumable_session().unwrap().is_none());
+    assert_eq!(store.get_home("test").unwrap().totals.explored, 0);
+}
+
+#[test]
+fn mistake_filters_count_words_across_senses_like_home_and_practice() {
+    let fixture = Fixture::new();
+    fixture.add_second_sense_for_word_one();
+    let store = fixture.store();
+    for uid in ["word1.n.02", "word1.n.01"] {
+        let session = store
+            .start_collection(
+                &CollectionSpec::Custom {
+                    sense_uids: vec![uid.into()],
+                },
+                None,
+            )
+            .unwrap();
+        let id = &session.collection_id;
+        let question = store.next_question(id).unwrap().unwrap();
+        let wrong = question
+            .options
+            .iter()
+            .find(|item| item.sense_uid != uid)
+            .unwrap();
+        store
+            .submit_answer(id, &question.question_id, &wrong.option_id, None)
+            .unwrap();
+        let words = store.list_wrong_words(Some("test"), 1, true).unwrap();
+        assert_eq!(words.len(), 1);
+        assert_eq!(words[0].sense_uid, "word1.n.01");
+    }
+    assert_eq!(
+        store.get_home("test").unwrap().mistake_buckets.at_least_two,
+        1
+    );
+    let mistakes = store.list_wrong_words(Some("test"), 2, false).unwrap();
+    assert_eq!(mistakes.len(), 1);
+    assert_eq!(mistakes[0].wrong_count, 2);
+    assert_eq!(store.list_wrong_words(None, 1, false).unwrap().len(), 1);
+}
+
+#[test]
 fn stale_question_cannot_create_a_duplicate_history_event() {
     let fixture = Fixture::new();
     let store = fixture.store();

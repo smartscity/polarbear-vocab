@@ -45,6 +45,18 @@ pub fn base_cursors(connection: &Connection) -> Result<SyncCursor, ApplicationEr
         .map_err(database_error)
 }
 
+pub fn received(connection: &Connection, peer: &str) -> Result<SyncCursor, ApplicationError> {
+    connection
+        .query_row(
+            "SELECT received_content_cursor, received_user_cursor FROM sync_peer WHERE device_id = ?1",
+            [peer],
+            |row| Ok(SyncCursor { content: row.get(0)?, user: row.get(1)? }),
+        )
+        .optional()
+        .map(Option::unwrap_or_default)
+        .map_err(database_error)
+}
+
 pub fn acknowledgements(
     connection: &Connection,
 ) -> Result<Vec<SyncAcknowledgement>, ApplicationError> {

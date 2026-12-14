@@ -1,16 +1,23 @@
 use crate::state::AppRuntime;
 use polarbear_vocab_domain::{LexiconEntryDto, ReadingRecord};
-use tauri::State;
+use tauri::{Emitter, State};
+
+pub(crate) fn notify_vocabulary_changed(app: &tauri::AppHandle) {
+    let _ = app.emit("vocabulary-changed", ());
+}
 
 #[tauri::command]
 pub fn update_vocabulary_entry(
+    app: tauri::AppHandle,
     runtime: State<'_, AppRuntime>,
     entry: polarbear_vocab_domain::ImportedSense,
 ) -> Result<(), String> {
     runtime
         .reading
         .update_entry(&entry)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    notify_vocabulary_changed(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -25,10 +32,13 @@ pub async fn import_reading_words(app: tauri::AppHandle, path: String) -> Result
         file.take(limit + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| "readingImportFailed")?;
-        app.state::<AppRuntime>()
+        let imported = app
+            .state::<AppRuntime>()
             .reading
             .import_transfer(&bytes)
-            .map_err(|_| "readingImportFailed".to_owned())
+            .map_err(|_| "readingImportFailed".to_owned())?;
+        notify_vocabulary_changed(&app);
+        Ok(imported)
     })
     .await
     .map_err(|_| "readingImportFailed".to_owned())?
@@ -69,6 +79,7 @@ pub fn list_reading_sources(
 
 #[tauri::command]
 pub fn resolve_reading_source(
+    app: tauri::AppHandle,
     runtime: State<'_, AppRuntime>,
     id: String,
     sense_uid: String,
@@ -76,7 +87,9 @@ pub fn resolve_reading_source(
     runtime
         .reading
         .resolve(&id, &sense_uid)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    notify_vocabulary_changed(&app);
+    Ok(())
 }
 
 #[tauri::command]

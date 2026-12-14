@@ -23,7 +23,10 @@ import {
 import { useI18n } from "../../lib/i18n";
 import { SyncPanel } from "./SyncPanel";
 
-export function SettingsView({ onError }: { onError: (error: unknown) => void }) {
+export function SettingsView({ onError, onSyncImported }: {
+  onError: (error: unknown) => void;
+  onSyncImported: () => Promise<void>;
+}) {
   const [backupStatus, setBackupStatus] = useState<BackupStatus>({});
   const [backupVersions, setBackupVersions] = useState<BackupVersion[]>([]);
   const [backupVersionsLoading, setBackupVersionsLoading] = useState(false);
@@ -197,7 +200,9 @@ export function SettingsView({ onError }: { onError: (error: unknown) => void })
                 </div>
               ))}
             </div>
-            <SyncPanel onError={onError} />
+            <SyncPanel onError={onError} onImported={async () => {
+              await Promise.all([listBackupVersions().then(setBackupVersions), onSyncImported()]);
+            }} />
             {backupMessage ? <p role="status">{backupMessage}</p> : null}
           </div>
         </SettingsSection>

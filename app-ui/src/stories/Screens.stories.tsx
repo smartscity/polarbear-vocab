@@ -135,9 +135,9 @@ type Story = StoryObj<typeof meta>;
 
 export const Home: Story = { render: () => <Screen screen="home"><HomeView datasets={datasets} home={home} onContinue={noOp} onDatasetChange={noOp} onMistakes={noOp} onPracticeCollection={noOp} onResume={noOp} resumableCount={12} /></Screen> };
 
-export const DatasetList: Story = { beforeEach: mockVocabularyNotebook, render: () => <Screen screen="datasets"><DatasetsView datasets={notebookDatasets} onPracticeVocabulary={async () => undefined} onChanged={async () => undefined} onError={noOp} onSelect={noOp} onStart={noOp} selectedDatasetId="" /></Screen> };
+export const DatasetList: Story = { beforeEach: mockVocabularyNotebook, render: () => <Screen screen="datasets"><DatasetsView datasets={notebookDatasets} onChanged={async () => undefined} onError={noOp} onSelect={noOp} onStart={noOp} selectedDatasetId="" /></Screen> };
 
-export const DatasetDetail: Story = { beforeEach: mockVocabularyNotebook, render: () => <Screen screen="datasets"><DatasetsView datasets={notebookDatasets} onPracticeVocabulary={async () => undefined} onChanged={async () => undefined} onError={noOp} onSelect={noOp} onStart={noOp} selectedDatasetId="core" /></Screen> };
+export const DatasetDetail: Story = { beforeEach: mockVocabularyNotebook, render: () => <Screen screen="datasets"><DatasetsView datasets={notebookDatasets} onChanged={async () => undefined} onError={noOp} onSelect={noOp} onStart={noOp} selectedDatasetId="core" /></Screen> };
 
 export const Lexicon: Story = { render: () => <Screen screen="lexicon"><LexiconView busy={false} onPractice={noOp} onQueryChange={noOp} onSearch={noOp} onSpeak={noOp} onToggleVocabulary={noOp} query="earn" results={lexiconResults} searched /></Screen> };
 
@@ -156,4 +156,4 @@ export const SessionSetup: Story = { render: () => <Screen screen="session"><Ses
 
 export const Mistakes: Story = { render: () => <Screen screen="mistakes"><MistakesView datasetName="Everyday English" lastWrongOnly={false} minimum={1} onFilter={noOp} onPractice={noOp} words={words} /></Screen> };
 
-export const Settings: Story = { render: () => <Screen screen="settings"><SettingsView onError={noOp} /></Screen> };
+export const Settings: Story = { render: () => <Screen screen="settings"><SettingsView onError={noOp} onSyncImported={async () => undefined} /></Screen> };

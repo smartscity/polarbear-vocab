@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import {
@@ -37,14 +37,20 @@ export function useListeningFlow(onError: (error: unknown) => void) {
     [articles, selectedId],
   );
 
+  const articleRequest = useRef(0);
   const refresh = useCallback(async (preferredId?: string) => {
+    const revision = ++articleRequest.current;
     const available = await listArticles();
+    if (revision !== articleRequest.current) return;
     setArticles(available);
-    setSelectedId(available.some((article) => article.id === preferredId) ? preferredId ?? "" : available[0]?.id ?? "");
+    setSelectedId((current) =>
+      available.find((article) => article.id === (preferredId ?? current))?.id ?? available[0]?.id ?? "",
+    );
   }, []);
 
   useEffect(() => {
     if ("__TAURI_INTERNALS__" in window) void refresh().catch(onError);
+    return () => { ++articleRequest.current; };
   }, [onError, refresh]);
 
   const chooseFile = async () => {
@@ -174,6 +180,7 @@ export function useListeningFlow(onError: (error: unknown) => void) {
     pause,
     playback,
     play,
+    refresh,
     remove,
     resume,
     select,

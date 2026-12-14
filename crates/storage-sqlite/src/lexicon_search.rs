@@ -81,36 +81,6 @@ impl LexiconRepository for SqliteStore {
     }
 }
 
-impl SqliteStore {
-    pub(crate) fn available_vocabulary_uids(
-        &self,
-        content: &Connection,
-    ) -> Result<Vec<String>, ApplicationError> {
-        let mut statement = content
-            .prepare("SELECT 1 FROM sense WHERE uid = ?1")
-            .map_err(database_error)?;
-        let mut available = Vec::new();
-        for (uid, _) in self.notebook_members(content)? {
-            if statement.exists([&uid]).map_err(database_error)? {
-                available.push(uid);
-            }
-        }
-        Ok(available)
-    }
-
-    pub(crate) fn my_vocabulary_uids(&self) -> Result<Vec<String>, ApplicationError> {
-        let user = self.user()?;
-        let mut statement = user
-            .prepare("SELECT sense_uid FROM my_vocabulary ORDER BY added_at, sense_uid")
-            .map_err(database_error)?;
-        let rows = statement
-            .query_map([], |row| row.get(0))
-            .map_err(database_error)?;
-        rows.collect::<rusqlite::Result<_>>()
-            .map_err(database_error)
-    }
-}
-
 fn search_content(
     connection: &Connection,
     query: &str,

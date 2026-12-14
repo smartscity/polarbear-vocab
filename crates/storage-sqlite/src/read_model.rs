@@ -92,18 +92,25 @@ pub fn sense_word_uids(connection: &Connection) -> rusqlite::Result<HashMap<Stri
     rows.collect()
 }
 
-pub fn all_sense_details(
+pub fn sense_details(
     connection: &Connection,
+    sense_uids: &[String],
 ) -> rusqlite::Result<HashMap<String, SenseDetail>> {
+    if sense_uids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let ids = serde_json::to_string(sense_uids)
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
     let mut statement = connection.prepare(
         "SELECT s.uid, w.lemma, s.pos, s.quiz_prompt_zh, s.zh_gloss,
                 COALESCE(p.ipa, ''), e.sentence_en, e.sentence_zh
          FROM sense s
          JOIN word w ON w.id = s.word_id
          LEFT JOIN pronunciation p ON p.sense_id = s.id AND p.accent = 'en-US'
-         LEFT JOIN example e ON e.sense_id = s.id AND e.is_primary = 1",
+         LEFT JOIN example e ON e.sense_id = s.id AND e.is_primary = 1
+         WHERE s.uid IN (SELECT value FROM json_each(?1))",
     )?;
-    let rows = statement.query_map([], map_sense_detail)?;
+    let rows = statement.query_map([ids], map_sense_detail)?;
     let mut details = HashMap::new();
     for row in rows {
         let detail = row?;
@@ -165,7 +172,13 @@ pub fn build_question(
         })
     })?;
     for candidate in candidates {
-        options.push(candidate?);
+        let candidate = candidate?;
+        if !options
+            .iter()
+            .any(|option| option.lemma.eq_ignore_ascii_case(&candidate.lemma))
+        {
+            options.push(candidate);
+        }
     }
     let self_assessment = options.len() != 4 || detail.prompt_zh.trim().is_empty();
     let prompt = if self_assessment {

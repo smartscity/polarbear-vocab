@@ -16,6 +16,7 @@ mod reading;
 mod reading_entry;
 mod schema;
 mod seed_upgrade;
+mod sense_write;
 mod session_random;
 mod settings;
 mod study;

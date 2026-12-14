@@ -13,7 +13,10 @@ import {
 } from "../../lib/commands";
 import { useI18n } from "../../lib/i18n";
 
-export function SyncPanel({ onError }: { onError: (error: unknown) => void }) {
+export function SyncPanel({ onError, onImported }: {
+  onError: (error: unknown) => void;
+  onImported: () => Promise<void>;
+}) {
   const [status, setStatus] = useState<SyncStatus>();
   const [phase, setPhase] = useState<"exporting" | "importing" | null>(null);
   const [message, setMessage] = useState("");
@@ -42,15 +45,23 @@ export function SyncPanel({ onError }: { onError: (error: unknown) => void }) {
       pickerMode: "document",
     });
     if (!path) return;
-    await run("importing", () => importSync(path), formatImportResult);
+    await run("importing", () => importSync(path), formatImportResult, async (result) => {
+      if (!result.alreadyApplied) await onImported();
+    });
   };
 
-  const run = async <T,>(next: "exporting" | "importing", action: () => Promise<T>, format: (value: T) => string) => {
+  const run = async <T,>(
+    next: "exporting" | "importing",
+    action: () => Promise<T>,
+    format: (value: T) => string,
+    afterSuccess?: (value: T) => Promise<void>,
+  ) => {
     setPhase(next);
     setMessage("");
     try {
-      setMessage(format(await action()));
-      setStatus(await getSyncStatus());
+      const result = await action();
+      setMessage(format(result));
+      await Promise.all([getSyncStatus().then(setStatus), afterSuccess?.(result)]);
     } catch (error) {
       onError(error);
     } finally {

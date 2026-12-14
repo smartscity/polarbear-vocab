@@ -64,6 +64,9 @@ fn growth_with_multiple_senses_has_one_dataset_word_and_keeps_both_sources() {
         1
     );
     assert_eq!(store.list_captures(Some("growth.1")).unwrap().len(), 2);
+    let snapshot = store.create_dataset_from_vocabulary("Reading").unwrap();
+    assert_eq!(snapshot.word_count, 1);
+    assert_eq!(store.get_home(&snapshot.id).unwrap().progress.total, 1);
     let session = store
         .start_collection(
             &CollectionSpec::Dataset {
@@ -82,6 +85,134 @@ fn growth_with_multiple_senses_has_one_dataset_word_and_keeps_both_sources() {
     store.remove_from_my_vocabulary("growth.1").unwrap();
     assert_eq!(store.list_vocabulary(0).unwrap().total, 0);
     assert_eq!(store.list_captures(Some("growth.2")).unwrap().len(), 2);
+    assert_eq!(store.get_home(&snapshot.id).unwrap().progress.total, 1);
+    let saved: String = Connection::open(fixture.content_path())
+        .unwrap()
+        .query_row(
+            "SELECT sense_uid FROM dataset_item WHERE dataset_id=?1",
+            [&snapshot.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(saved, "growth.1");
+}
+
+#[test]
+fn updating_a_shared_lemma_preserves_other_senses_and_their_reading_sources() {
+    let fixture = Fixture::new();
+    let store = fixture.store();
+    let dataset = store.create_dataset("Dictionary").unwrap();
+    Connection::open(fixture.content_path())
+        .unwrap()
+        .execute(
+            "INSERT INTO sense VALUES (10, 'shared', 1, 1, 'verb', 'first', 'first', '', 'A1')",
+            [],
+        )
+        .unwrap();
+    store
+        .save_capture(&reading_capture("original", "base1"))
+        .unwrap();
+    store
+        .import_dataset(
+            &dataset.id,
+            &DatasetImportPlan {
+                entries: vec![imported_sense("shared", "renamed", "edited")],
+            },
+            DatasetImportStrategy::UpdateExisting,
+        )
+        .unwrap();
+    let page = store.list_vocabulary(0).unwrap();
+    assert_eq!(page.items[0].entry.as_ref().unwrap().lemma, "base1");
+    assert_eq!(
+        store.search_lexicon("renamed", 1).unwrap()[0].sense_uid,
+        "shared"
+    );
+    assert!(store.list_captures(Some("shared")).unwrap().is_empty());
+    assert_eq!(store.list_captures(Some("base1.n.01")).unwrap().len(), 1);
+}
+
+#[test]
+fn imported_questions_deduplicate_lemmas_across_senses() {
+    let fixture = Fixture::new();
+    let store = fixture.store();
+    let dataset = store.create_dataset("Dictionary").unwrap();
+    let entries = vec![
+        imported_sense("walk", "walk", "walking"),
+        imported_sense("talk.1", "talk", "speak"),
+        imported_sense("talk.2", "Talk", "say"),
+        imported_sense("talk.3", "talk", "chat"),
+    ];
+    store
+        .import_dataset(
+            &dataset.id,
+            &DatasetImportPlan { entries },
+            DatasetImportStrategy::AddOnly,
+        )
+        .unwrap();
+    let session = store
+        .start_collection(
+            &CollectionSpec::Custom {
+                sense_uids: vec!["walk".into()],
+            },
+            None,
+        )
+        .unwrap();
+    let question = store
+        .next_question(&session.collection_id)
+        .unwrap()
+        .unwrap();
+    assert!(!question.self_assessment);
+    let words: std::collections::HashSet<_> = question
+        .options
+        .iter()
+        .map(|option| option.lemma.to_lowercase())
+        .collect();
+    assert_eq!(words.len(), 4);
+
+    // Existing databases may already contain three edges for the same spelling.
+    Connection::open(fixture.content_path())
+        .unwrap()
+        .execute_batch(
+            "DELETE FROM distractor_edge WHERE prompt_sense_uid='walk';
+             INSERT INTO distractor_edge SELECT 'walk', uid, 1, 'legacy'
+             FROM sense WHERE uid LIKE 'talk.%';",
+        )
+        .unwrap();
+    assert!(
+        store
+            .next_question(&session.collection_id)
+            .unwrap()
+            .unwrap()
+            .self_assessment
+    );
+}
+
+#[test]
+fn insufficient_distractors_allow_local_entry_enrichment_and_self_assessment() {
+    let fixture = Fixture::new();
+    Connection::open(fixture.content_path())
+        .unwrap()
+        .execute("DELETE FROM sense WHERE id > 1", [])
+        .unwrap();
+    let store = fixture.store();
+    store
+        .save_capture(&reading_capture("new", "neologism"))
+        .unwrap();
+    let mut entry = store.list_vocabulary(0).unwrap().items[0]
+        .editable_entry
+        .clone()
+        .unwrap();
+    entry.quiz_prompt_zh = "new expression".into();
+    store.update_entry(&entry).unwrap();
+    let session = store
+        .start_collection(&CollectionSpec::MyVocabulary, None)
+        .unwrap();
+    let question = store
+        .next_question(&session.collection_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(question.sense_uid, entry.sense_uid);
+    assert!(question.self_assessment);
 }
 
 #[test]

@@ -85,7 +85,7 @@ impl SyncRepository for SqliteStore {
         path: &str,
         app_version: &str,
     ) -> Result<SyncImportResultDto, ApplicationError> {
-        let package = sync_archive::read(Path::new(path))?;
+        let mut package = sync_archive::read(Path::new(path))?;
         let (device_id, already_applied) = {
             let mut user = self.user()?;
             let device_id = sync_peer::device_id(&mut user)?;
@@ -106,10 +106,12 @@ impl SyncRepository for SqliteStore {
                 conflict_count: 0,
             });
         }
+        let received = sync_peer::received(&*self.user()?, &package.manifest.source_device_id)?;
+        package.retain_unseen(received)?;
         let acknowledged = self.clamped_acknowledgement(&package.manifest, &device_id)?;
         let safety = backup_versions::new_path(&self.paths.user, "pre-sync")?;
         self.export_backup(&safety.to_string_lossy(), app_version)?;
-        backup_versions::prune(&self.paths.user)?;
+        backup_versions::prune(&self.paths.user, &safety)?;
         let applied = self.apply_package(&package, acknowledged);
         match applied {
             Ok(counts) => Ok(import_result(counts)),

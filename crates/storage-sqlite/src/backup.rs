@@ -41,7 +41,7 @@ impl BackupRepository for SqliteStore {
         if backup_versions::automatic_due(&versions) {
             let path = backup_versions::new_path(&self.paths.user, "automatic")?;
             self.export_backup(&path.to_string_lossy(), app_version)?;
-            backup_versions::prune(&self.paths.user)?;
+            backup_versions::prune(&self.paths.user, &path)?;
             return backup_versions::list(&self.paths.user);
         }
         Ok(versions)
@@ -60,12 +60,15 @@ impl BackupRepository for SqliteStore {
         let temporary = tempfile::tempdir().map_err(io_error)?;
         let content_snapshot = temporary.path().join("content.db");
         let user_snapshot = temporary.path().join("user.db");
-        self.content()?
-            .backup(MAIN_DB, &content_snapshot, None)
-            .map_err(database_error)?;
-        self.user()?
-            .backup(MAIN_DB, &user_snapshot, None)
-            .map_err(database_error)?;
+        {
+            let content = self.content()?;
+            let user = self.user()?;
+            content
+                .backup(MAIN_DB, &content_snapshot, None)
+                .map_err(database_error)?;
+            user.backup(MAIN_DB, &user_snapshot, None)
+                .map_err(database_error)?;
+        }
         let manifest = BackupManifest {
             format: BACKUP_FORMAT.to_owned(),
             schema_version: BACKUP_SCHEMA_VERSION,
@@ -94,7 +97,7 @@ impl BackupRepository for SqliteStore {
         validate_databases(extracted.path())?;
         let automatic_path = backup_versions::new_path(&self.paths.user, "pre-restore")?;
         let safety_status = self.export_backup(&automatic_path.to_string_lossy(), app_version)?;
-        backup_versions::prune(&self.paths.user)?;
+        backup_versions::prune(&self.paths.user, &automatic_path)?;
         let safety = tempfile::tempdir().map_err(io_error)?;
         extract_archive(&automatic_path, &safety)?;
         if let Err(error) = self.restore_databases(extracted.path()) {
@@ -209,16 +212,22 @@ fn write_file(
 }
 
 fn extract_archive(source: &Path, directory: &TempDir) -> Result<BackupManifest, ApplicationError> {
+    let (mut archive, manifest) = open_archive(source)?;
+    for name in ["content.db", "user.db"] {
+        extract_database(&mut archive, name, directory.path())?;
+    }
+    Ok(manifest)
+}
+
+pub(super) fn open_archive(
+    source: &Path,
+) -> Result<(ZipArchive<File>, BackupManifest), ApplicationError> {
     let mut archive = ZipArchive::new(File::open(source).map_err(io_error)?).map_err(zip_error)?;
     let expected = ["manifest.json", "content.db", "user.db"];
-    let names = (0..archive.len())
-        .map(|index| archive.by_index(index).map(|file| file.name().to_owned()))
-        .collect::<zip::result::ZipResult<Vec<_>>>()
-        .map_err(zip_error)?;
-    if names.len() != expected.len()
+    if archive.len() != expected.len()
         || expected
             .iter()
-            .any(|name| names.iter().filter(|candidate| *candidate == name).count() != 1)
+            .any(|name| archive.index_for_name(name).is_none())
     {
         return Err(invalid_backup(
             "archive must contain only manifest.json, content.db, and user.db",
@@ -238,10 +247,7 @@ fn extract_archive(source: &Path, directory: &TempDir) -> Result<BackupManifest,
             "backup manifest version or creation time is invalid",
         ));
     }
-    for name in ["content.db", "user.db"] {
-        extract_database(&mut archive, name, directory.path())?;
-    }
-    Ok(manifest)
+    Ok((archive, manifest))
 }
 
 fn read_entry(
@@ -256,7 +262,7 @@ fn read_entry(
     let mut bytes = Vec::new();
     file.take(maximum + 1)
         .read_to_end(&mut bytes)
-        .map_err(io_error)?;
+        .map_err(|_| invalid_backup("cannot read backup manifest"))?;
     if bytes.len() as u64 > maximum {
         return Err(invalid_backup("backup entry is too large"));
     }
@@ -363,4 +369,31 @@ fn zip_error(error: zip::result::ZipError) -> ApplicationError {
 
 fn json_error(error: serde_json::Error) -> ApplicationError {
     ApplicationError::InvalidInput(format!("invalid backup manifest: {error}"))
+}
+
+#[cfg(test)]
+#[test]
+fn retention_preserves_the_current_safety_copy_even_after_clock_rollback() {
+    let dir = tempfile::tempdir().unwrap();
+    let user = dir.path().join("user.db");
+    std::fs::write(&user, b"fixture").unwrap();
+    let mut manifest = BackupManifest {
+        format: BACKUP_FORMAT.into(),
+        schema_version: BACKUP_SCHEMA_VERSION,
+        app_version: "0.1.0".into(),
+        created_at: "2099-01-01T00:00:00Z".into(),
+    };
+    for _ in 0..10 {
+        let path = backup_versions::new_path(&user, "automatic").unwrap();
+        write_archive(&path, &manifest, &user, &user).unwrap();
+    }
+    assert!(backup_versions::automatic_due(
+        &backup_versions::list(&user).unwrap()
+    ));
+    manifest.created_at = now();
+    let safety = backup_versions::new_path(&user, "pre-sync").unwrap();
+    write_archive(&safety, &manifest, &user, &user).unwrap();
+    backup_versions::prune(&user, &safety).unwrap();
+    assert!(safety.exists());
+    assert_eq!(backup_versions::list(&user).unwrap().len(), 10);
 }

@@ -97,6 +97,28 @@ fn invalid_backup_is_rejected_before_existing_data_is_changed() {
 }
 
 #[test]
+fn a_damaged_automatic_backup_does_not_block_replacement_or_restoration() {
+    let fixture = Fixture::new();
+    let store = fixture.store();
+    let damaged = store.ensure_automatic_backup("0.1.0").unwrap().remove(0);
+    let backup_dir = fixture.directory.path().join("backups");
+    let damaged_path = backup_dir.join(&damaged.id);
+    let manual_path = backup_dir.join("automatic-personal.polarbear-vocab-backup");
+    std::fs::copy(&damaged_path, &manual_path).unwrap();
+    std::fs::write(&damaged_path, b"truncated").unwrap();
+
+    let versions = store.ensure_automatic_backup("0.1.0").unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_ne!(versions[0].id, damaged.id);
+    assert!(store.restore_backup_version(&damaged.id, "0.1.0").is_err());
+    store
+        .restore_backup_version(&versions[0].id, "0.1.0")
+        .unwrap();
+    assert_eq!(std::fs::read(damaged_path).unwrap(), b"truncated");
+    assert!(manual_path.is_file());
+}
+
+#[test]
 fn automatic_backups_are_versioned_once_per_day_and_can_be_restored() {
     let fixture = Fixture::new();
     let store = fixture.store();

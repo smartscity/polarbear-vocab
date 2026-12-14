@@ -16,17 +16,18 @@ impl SqliteStore {
         let total = members.len() as u32;
         let offset = requested_offset.min(total.saturating_sub(1) / PAGE_SIZE * PAGE_SIZE);
         let mut items = Vec::new();
-        for (sense_uid, added_at) in members
+        for member in members
             .into_iter()
             .skip(offset as usize)
             .take(PAGE_SIZE as usize)
         {
+            let sense_uid = member.uid;
             let entry = vocabulary_entry(&content, &user, &sense_uid).map_err(database_error)?;
             items.push(VocabularyItem {
                 editable_entry: crate::notebook_edit::editable_entry(&content, &sense_uid)
                     .map_err(database_error)?,
                 sense_uid,
-                added_at,
+                added_at: member.added_at,
                 entry,
             });
         }

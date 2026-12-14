@@ -4,36 +4,14 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
 use crate::sync_models::{ApplyCounts, ContentSyncPayload, SyncDataset};
-use crate::{database_error, datasets, distractor_index, schema};
+use crate::{database_error, distractor_index, schema, sense_write};
 
 pub fn export(
     connection: &Connection,
     base_cursor: i64,
 ) -> Result<(ContentSyncPayload, i64), ApplicationError> {
     let cursor = maximum_cursor(connection)?;
-    let mut statement = connection
-        .prepare(
-            "SELECT change.entity_id, change.operation, change.seq
-             FROM sync_change change
-             JOIN (
-               SELECT entity_id, MAX(seq) AS seq FROM sync_change
-               WHERE entity_kind = 'dataset' AND seq > ?1 GROUP BY entity_id
-             ) latest ON latest.seq = change.seq
-             ORDER BY change.seq",
-        )
-        .map_err(database_error)?;
-    let rows = statement
-        .query_map([base_cursor], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?,
-            ))
-        })
-        .map_err(database_error)?;
-    let changes = rows
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(database_error)?;
+    let changes = pending_changes(connection, base_cursor).map_err(database_error)?;
     let mut payload = ContentSyncPayload::default();
     for (id, operation, revision) in changes {
         payload.datasets.push(if operation == "delete" {
@@ -72,12 +50,41 @@ pub fn apply(
 }
 
 pub fn pending_count(connection: &Connection, base_cursor: i64) -> rusqlite::Result<u32> {
-    connection.query_row(
-        "SELECT COUNT(DISTINCT entity_kind || ':' || entity_id)
-         FROM sync_change WHERE seq > ?1",
-        [base_cursor],
-        |row| row.get(0),
-    )
+    Ok(pending_changes(connection, base_cursor)?.len() as u32)
+}
+
+fn pending_changes(
+    connection: &Connection,
+    base_cursor: i64,
+) -> rusqlite::Result<Vec<(String, String, i64)>> {
+    // Older versions journaled local edits to bundled datasets. Only custom datasets
+    // participate in exchange. After deletion, their UUID distinguishes tombstones.
+    let mut statement = connection.prepare(
+        "SELECT change.entity_id, change.operation, change.seq
+         FROM sync_change change
+         JOIN (
+           SELECT entity_id, MAX(seq) AS seq FROM sync_change
+           WHERE entity_kind = 'dataset' AND seq > ?1 GROUP BY entity_id
+         ) latest ON latest.seq = change.seq
+         LEFT JOIN dataset ON dataset.id = change.entity_id
+         WHERE dataset.preloaded = 0 OR dataset.id IS NULL
+         ORDER BY change.seq",
+    )?;
+    let rows = statement.query_map([base_cursor], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get(2)?,
+        ))
+    })?;
+    let mut changes = Vec::new();
+    for row in rows {
+        let change = row?;
+        if change.1 != "delete" || Uuid::parse_str(&change.0).is_ok() {
+            changes.push(change);
+        }
+    }
+    Ok(changes)
 }
 
 fn maximum_cursor(connection: &Connection) -> Result<i64, ApplicationError> {
@@ -224,7 +231,7 @@ fn apply_dataset(transaction: &Transaction<'_>, dataset: &SyncDataset) -> rusqli
         )?;
         return Ok(());
     }
-    transaction.execute(
+    let writable = transaction.execute(
         "INSERT INTO dataset(id, name, created_at, updated_at, preloaded)
          VALUES (?1, ?2, ?3, ?4, 0)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name,
@@ -236,13 +243,16 @@ fn apply_dataset(transaction: &Transaction<'_>, dataset: &SyncDataset) -> rusqli
             dataset.updated_at
         ],
     )?;
+    if writable == 0 {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
     transaction.execute(
         "DELETE FROM dataset_item WHERE dataset_id = ?1",
         [&dataset.id],
     )?;
-    let source_id = datasets::ensure_import_source(transaction)?;
+    let source_id = sense_write::ensure_import_source(transaction)?;
     for (sequence, entry) in dataset.entries.iter().enumerate() {
-        datasets::upsert_sense(transaction, entry, source_id)?;
+        sense_write::upsert_sense(transaction, entry, source_id)?;
         transaction.execute(
             "INSERT INTO dataset_item(dataset_id, sense_uid, sequence) VALUES (?1, ?2, ?3)",
             params![dataset.id, entry.sense_uid, sequence as u32],

@@ -1,12 +1,16 @@
+mod reading;
+mod study;
+mod transfer;
+
+pub use reading::*;
+pub use study::*;
+pub use transfer::*;
+
 use polarbear_vocab_domain::{
-    AnswerResultDto, AppInfo, ArticleDto, BackupStatusDto, BackupVersionDto, CollectionSession,
-    CollectionSpec, CsvImportPreview, CsvImportResult, DatasetImportStrategy, DatasetSummary,
-    HomeDto, LexiconEntryDto, QuizQuestionDto, RestoreResultDto, SettingsDto, SpeakRequest,
-    SyncExportResultDto, SyncImportResultDto, SyncStatusDto, WrongWordDto,
+    AppInfo, ArticleDto, CsvImportPreview, CsvImportResult, DatasetImportStrategy, DatasetSummary,
+    HomeDto, LexiconEntryDto, SettingsDto, SpeakRequest,
 };
 use tauri::State;
-mod reading;
-pub use reading::*;
 
 use crate::{desktop_integration, local_path, state::AppRuntime};
 
@@ -32,83 +36,6 @@ pub fn get_home(runtime: State<'_, AppRuntime>, dataset_id: String) -> Result<Ho
 }
 
 #[tauri::command]
-pub fn start_collection(
-    runtime: State<'_, AppRuntime>,
-    spec: CollectionSpec,
-    limit: Option<u32>,
-) -> Result<CollectionSession, String> {
-    runtime
-        .study
-        .start_collection(&spec, limit)
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-pub fn next_question(
-    runtime: State<'_, AppRuntime>,
-    collection_id: String,
-) -> Result<Option<QuizQuestionDto>, String> {
-    runtime
-        .study
-        .next_question(&collection_id)
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-pub fn get_resumable_session(
-    runtime: State<'_, AppRuntime>,
-) -> Result<Option<CollectionSession>, String> {
-    runtime
-        .study
-        .resumable_session()
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-pub fn submit_answer(
-    runtime: State<'_, AppRuntime>,
-    collection_id: String,
-    question_id: String,
-    selected_option_id: String,
-    latency_ms: Option<u32>,
-) -> Result<AnswerResultDto, String> {
-    runtime
-        .study
-        .submit_answer(
-            &collection_id,
-            &question_id,
-            &selected_option_id,
-            latency_ms,
-        )
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-pub fn finish_session(runtime: State<'_, AppRuntime>, session_id: String) -> Result<(), String> {
-    runtime
-        .study
-        .finish_session(&session_id)
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-pub fn list_wrong_words(
-    runtime: State<'_, AppRuntime>,
-    dataset_id: Option<String>,
-    min_wrong_count: Option<u32>,
-    last_wrong_only: Option<bool>,
-) -> Result<Vec<WrongWordDto>, String> {
-    runtime
-        .mistakes
-        .list_wrong_words(
-            dataset_id.as_deref(),
-            min_wrong_count.unwrap_or(1),
-            last_wrong_only.unwrap_or(false),
-        )
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
 pub fn search_lexicon(
     runtime: State<'_, AppRuntime>,
     query: String,
@@ -129,8 +56,7 @@ pub fn add_to_my_vocabulary(
         .lexicon
         .add_to_my_vocabulary(&sense_uid)
         .map_err(|error| error.to_string())?;
-    use tauri::Emitter;
-    let _ = app.emit("vocabulary-changed", ());
+    notify_vocabulary_changed(&app);
     Ok(())
 }
 
@@ -144,95 +70,8 @@ pub fn remove_from_my_vocabulary(
         .lexicon
         .remove_from_my_vocabulary(&sense_uid)
         .map_err(|error| error.to_string())?;
-    use tauri::Emitter;
-    let _ = app.emit("vocabulary-changed", ());
+    notify_vocabulary_changed(&app);
     Ok(())
-}
-
-#[tauri::command]
-pub fn get_backup_status(runtime: State<'_, AppRuntime>) -> Result<BackupStatusDto, String> {
-    runtime.backup.status().map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-pub fn ensure_automatic_backup(
-    runtime: State<'_, AppRuntime>,
-) -> Result<Vec<BackupVersionDto>, String> {
-    runtime
-        .backup
-        .ensure_automatic()
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-pub fn list_backup_versions(
-    runtime: State<'_, AppRuntime>,
-) -> Result<Vec<BackupVersionDto>, String> {
-    runtime.backup.versions().map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-pub fn export_backup(
-    runtime: State<'_, AppRuntime>,
-    path: String,
-) -> Result<BackupStatusDto, String> {
-    let path = local_path::string_from_dialog(&path)?;
-    runtime
-        .backup
-        .export(&path)
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-pub fn import_backup(
-    runtime: State<'_, AppRuntime>,
-    path: String,
-) -> Result<RestoreResultDto, String> {
-    let path = local_path::string_from_dialog(&path)?;
-    runtime
-        .backup
-        .import(&path)
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-pub fn restore_backup_version(
-    runtime: State<'_, AppRuntime>,
-    id: String,
-) -> Result<RestoreResultDto, String> {
-    runtime
-        .backup
-        .restore_version(&id)
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-pub fn get_sync_status(runtime: State<'_, AppRuntime>) -> Result<SyncStatusDto, String> {
-    runtime.sync.status().map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-pub fn export_sync(
-    runtime: State<'_, AppRuntime>,
-    path: String,
-) -> Result<SyncExportResultDto, String> {
-    let path = local_path::string_from_dialog(&path)?;
-    runtime
-        .sync
-        .export(&path)
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-pub fn import_sync(
-    runtime: State<'_, AppRuntime>,
-    path: String,
-) -> Result<SyncImportResultDto, String> {
-    let path = local_path::string_from_dialog(&path)?;
-    runtime
-        .sync
-        .import(&path)
-        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

@@ -12,6 +12,100 @@ use rusqlite::{Connection, params};
 use tempfile::TempDir;
 
 #[test]
+fn delayed_packages_cannot_revert_newer_changes_or_resurrect_deleted_items() {
+    let fixture = Fixture::new();
+    let mac = fixture.store("mac");
+    let phone = fixture.store("phone");
+    let dataset = create_dataset(&mac, "Original", "travel.v.01");
+    let article = mac.save_article("Old", "Delete me.").unwrap();
+    mac.add_to_my_vocabulary("word1.n.01").unwrap();
+    let older = fixture.sync_path("older");
+    mac.export_sync(path(&older), "0.3.2").unwrap();
+    mac.rename_dataset(&dataset, "New name").unwrap();
+    mac.delete_article(&article.id).unwrap();
+    mac.remove_from_my_vocabulary("word1.n.01").unwrap();
+    let newer = fixture.sync_path("newer");
+    mac.export_sync(path(&newer), "0.3.2").unwrap();
+
+    phone.import_sync(path(&newer), "0.3.3").unwrap();
+    let result = phone.import_sync(path(&older), "0.3.3").unwrap();
+
+    assert!(dataset_names(&phone).contains(&"New name".to_owned()));
+    assert!(article_titles(&phone).is_empty());
+    assert!(!phone.search_lexicon("word1", 1).unwrap()[0].in_my_vocabulary);
+    assert_eq!((result.dataset_count, result.article_count), (0, 0));
+    assert!(
+        phone
+            .import_sync(path(&older), "0.3.3")
+            .unwrap()
+            .already_applied
+    );
+}
+
+#[test]
+fn repeated_exports_preserve_local_edits_without_spurious_conflicts() {
+    let fixture = Fixture::new();
+    let mac = fixture.store("mac");
+    let phone = fixture.store("phone");
+    let dataset = create_dataset(&mac, "Original", "travel.v.01");
+    let first = fixture.sync_path("first");
+    mac.export_sync(path(&first), "0.3.2").unwrap();
+    phone.import_sync(path(&first), "0.3.3").unwrap();
+    phone.rename_dataset(&dataset, "My edit").unwrap();
+    mac.save_article("New article", "Another change.").unwrap();
+    let next = fixture.sync_path("next");
+    mac.export_sync(path(&next), "0.3.2").unwrap();
+    let result = phone.import_sync(path(&next), "0.3.3").unwrap();
+    assert_eq!(result.conflict_count, 0);
+    assert_eq!(result.dataset_count, 0);
+    assert_eq!(article_titles(&phone), ["New article"]);
+    assert!(dataset_names(&phone).contains(&"My edit".to_owned()));
+}
+
+#[test]
+fn bundled_dataset_edits_do_not_block_sync_of_custom_datasets() {
+    let fixture = Fixture::new();
+    let mac = fixture.store("mac");
+    let phone = fixture.store("phone");
+    mac.rename_dataset("test", "Local label").unwrap();
+    create_dataset(&mac, "Custom", "custom.n.01");
+    let changes = fixture.sync_path("custom");
+    assert_eq!(mac.sync_status().unwrap().pending_change_count, 1);
+    assert_eq!(
+        mac.export_sync(path(&changes), "0.3.3")
+            .unwrap()
+            .dataset_count,
+        1
+    );
+    phone.import_sync(path(&changes), "0.3.3").unwrap();
+    assert!(dataset_names(&phone).contains(&"Custom".to_owned()));
+    assert_eq!(phone.get_home("test").unwrap().dataset.name, "Test");
+}
+
+#[test]
+fn a_custom_dataset_cannot_replace_bundled_membership_on_another_device() {
+    let fixture = Fixture::new();
+    let mac = fixture.store("mac");
+    let phone = fixture.store("phone");
+    let dataset = create_dataset(&mac, "Travel", "travel.v.01");
+    let db = Connection::open(fixture.directory.path().join("phone/content.db")).unwrap();
+    db.execute("UPDATE dataset SET id = ?1 WHERE id = 'test'", [&dataset])
+        .unwrap();
+    db.execute(
+        "UPDATE dataset_item SET dataset_id = ?1 WHERE dataset_id = 'test'",
+        [&dataset],
+    )
+    .unwrap();
+    let changes = fixture.sync_path("changes");
+    mac.export_sync(path(&changes), "0.3.3").unwrap();
+    assert!(phone.import_sync(path(&changes), "0.3.3").is_err());
+    let home = phone.get_home(&dataset).unwrap();
+    assert_eq!(home.dataset.name, "Test");
+    assert_eq!(home.progress.total, 5);
+    assert_eq!(phone.sync_status().unwrap().peer_count, 0);
+}
+
+#[test]
 fn two_devices_exchange_incremental_changes_in_both_directions() {
     let fixture = Fixture::new();
     let mac = fixture.store("mac");
@@ -32,6 +126,15 @@ fn two_devices_exchange_incremental_changes_in_both_directions() {
     assert_eq!(exported.dataset_count, 1);
     assert_eq!(imported.review_event_count, 1);
     assert_eq!(phone.get_home("test").unwrap().totals.explored, 1);
+    let user = Connection::open(fixture.directory.path().join("phone/user.db")).unwrap();
+    let counts: (u32, u32, u32, u32) = user
+        .query_row(
+            "SELECT attempt_count, correct_count, wrong_count, new_word_count FROM study_session",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(counts, (1, 1, 0, 1));
     assert_eq!(
         phone.list_articles().unwrap()[0].translated_body.as_deref(),
         Some("在 macOS 上创建。")

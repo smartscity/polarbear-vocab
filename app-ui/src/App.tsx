@@ -13,6 +13,7 @@ import { SettingsView } from "./features/settings/SettingsView";
 import { SessionSetupView } from "./features/study/SessionSetupView";
 import { StudyView } from "./features/study/StudyView";
 import { useStudyFlow } from "./features/study/useStudyFlow";
+import { NOTEBOOK_DATASET_ID } from "./features/vocabulary/vocabularyCommands";
 import { AppShell, type NavScreen } from "./layout/AppShell";
 import { speak, type CollectionSpec, type DatasetSummary, type HomeDto } from "./lib/commands";
 import { useAppData } from "./lib/useAppData";
@@ -38,9 +39,9 @@ export function App() {
   const exitStudy = useCallback(async () => {
     setScreen(studyReturnScreen.current);
     if (data.selectedDatasetId) {
-      await data.refreshHome(data.selectedDatasetId).catch(data.reportError);
+      data.changeDataset(data.selectedDatasetId);
     }
-  }, [data.refreshHome, data.reportError, data.selectedDatasetId]);
+  }, [data.changeDataset, data.selectedDatasetId]);
   const study = useStudyFlow({
     collectionEmptyMessage: t("error.collectionEmpty"),
     onError: data.reportError,
@@ -54,11 +55,11 @@ export function App() {
     () => data.datasets.find((dataset) => dataset.id === data.selectedDatasetId),
     [data.datasets, data.selectedDatasetId],
   );
-  const openSession = useCallback(async (datasetId: string, collection: SessionCollection = "unseen") => {
-    if (datasetId !== data.selectedDatasetId) await data.changeDataset(datasetId);
+  const openSession = useCallback((datasetId: string, collection: SessionCollection = "unseen") => {
+    if (datasetId !== data.home?.dataset.id || datasetId === NOTEBOOK_DATASET_ID) data.changeDataset(datasetId);
     setSessionCollection(collection);
     setScreen("session");
-  }, [data.changeDataset, data.selectedDatasetId]);
+  }, [data.changeDataset, data.home?.dataset.id]);
   const navigate = (destination: NavScreen) => {
     if (destination === "mistakes") void mistakes.show(1, false);
     else setScreen(destination);
@@ -104,7 +105,7 @@ interface ScreenViewProps {
   screen: Screen;
   sessionCollection: SessionCollection;
   study: StudyFlow;
-  onOpenSession: (datasetId: string, collection?: SessionCollection) => Promise<void>;
+  onOpenSession: (datasetId: string, collection?: SessionCollection) => void;
   onCancelSession: () => void;
 }
 
@@ -117,7 +118,6 @@ function ScreenView(props: ScreenViewProps) {
     return (
       <DatasetsView
         datasets={props.data.datasets}
-        onPracticeVocabulary={() => props.study.begin({ type: "myVocabulary" }, 20)}
         onChanged={props.data.refreshDatasets}
         onError={props.data.reportError}
         onSelect={(datasetId) => void props.data.changeDataset(datasetId)}
@@ -141,8 +141,13 @@ function ScreenView(props: ScreenViewProps) {
       />
     );
   }
-  if (props.screen === "settings") return <SettingsView onError={props.data.reportError} />;
-  if (props.screen === "session" && props.data.home) {
+  if (props.screen === "settings") {
+    return <SettingsView onError={props.data.reportError} onSyncImported={async () => {
+      await Promise.all([props.data.refreshDatasets(), props.listening.refresh()]);
+    }} />;
+  }
+  if (props.screen === "session") {
+    if (!props.data.home) return <DatasetLoading data={props.data} />;
     return (
       <SessionSetupView
         home={props.data.home}
@@ -204,6 +209,17 @@ function ScreenView(props: ScreenViewProps) {
   );
 }
 
+function DatasetLoading({ data }: { data: AppData }) {
+  const { t } = useI18n();
+  if (data.loadFailed) {
+    return <section className="loading-panel">
+      <button type="button" onClick={() => { data.setError(null); void data.refreshDatasets(); }}>{t("reading.refresh")}</button>
+    </section>;
+  }
+  const message = "__TAURI_INTERNALS__" in window ? t("error.lexiconLoading") : t("error.desktopOnly");
+  return <section className="loading-panel"><h2>{message}</h2></section>;
+}
+
 function HomeScreen(props: {
   data: AppData;
   home: HomeDto | null;
@@ -211,11 +227,7 @@ function HomeScreen(props: {
   onOpenSession: ScreenViewProps["onOpenSession"];
   study: StudyFlow;
 }) {
-  const { t } = useI18n();
-  if (!props.home) {
-    const message = "__TAURI_INTERNALS__" in window ? t("error.lexiconLoading") : t("error.desktopOnly");
-    return <section className="loading-panel"><h2>{message}</h2></section>;
-  }
+  if (!props.home) return <DatasetLoading data={props.data} />;
   const datasetId = props.data.selectedDatasetId;
   return (
     <HomeView
