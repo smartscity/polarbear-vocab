@@ -62,7 +62,7 @@ Dependencies point inward. The UI does not access SQLite, the filesystem, or nat
 
 Stores preloaded and imported datasets, dataset membership, words, senses, IPA, translations, and examples. User imports are transactional: any invalid row aborts the full import.
 
-The builder reads the six supplied full CSV datasets from `data/preloaded` on every desktop and iOS build. It validates headers and identifiers, preserves every dataset membership, chooses one deterministic richer record for shared `sense_uid`s, and generates three distinct-lemma quiz distractors per sense. `POLARBEAR_PRELOADED_DATASETS_DIR` is an optional development override. Builds do not download dataset content. The source record marks this content as not cleared for redistribution until upstream rights are audited.
+The builder reads the six supplied full CSV datasets from `data/preloaded` on every desktop and iOS build. It validates headers and identifiers, preserves every dataset membership, chooses one deterministic richer record for shared `sense_uid`s, and generates three distinct-lemma quiz distractors per sense. `POLARBEAR_PRELOADED_DATASETS_DIR` is an optional development override. Builds do not download dataset content. The source record identifies the upstream BSD-3-Clause license. Packages include the copyright and license in `lexicon-LICENSE.txt`. See [preloaded dataset provenance](data/preloaded/README.md).
 
 On startup, the app hashes the bundled seed and applies each new seed once to the writable `content.db`. The upgrade backs up the existing database, transactionally inserts missing senses and preloaded memberships, and preserves user-created datasets and existing stable UIDs. Failed upgrades restore the backup. Lexicon search queries all senses in the merged content database, independent of the active dataset.
 
@@ -70,7 +70,7 @@ On startup, the app hashes the bundled seed and applies each new seed once to th
 
 Stores append-only answer history, study sessions, My Vocabulary, derived progress/statistics, imported articles, UI language, theme, and speech preferences. Every accepted answer records `latency_ms` from question presentation to option selection. Correct and mistake collections are derived from history; a later correct answer does not erase an earlier mistake. A future slow-answer collection can therefore query history by a threshold such as `latency_ms > 5000` without changing canonical events.
 
-Stable identifiers use `dataset_id` and `sense_uid`. Current content schema is v4 and user schema is v7. Migrations convert legacy `dataset_uid` columns, add dataset update timestamps, persisted session new-word counts, article translations, and append-only sync journals, and make a consistent SQLite backup before changing `user.db`.
+Stable identifiers use `dataset_id` and `sense_uid`. Current content schema is v4 and user schema is v9. Migrations convert legacy `dataset_uid` columns, add dataset update timestamps, persisted session new-word counts, article translations, and append-only sync journals, and make a consistent SQLite backup before changing `user.db`.
 
 ## 4. Dataset import
 
@@ -202,7 +202,7 @@ The transport is a user-controlled `.polarbear-vocab-sync` ZIP through the macOS
 - changed articles, including Markdown, translation, and update metadata;
 - My Vocabulary membership, immutable review events, and deletion tombstones.
 
-Preloaded datasets are not copied; both devices receive them from the app bundle and refer to stable dataset and sense IDs. A custom dataset is the merge unit because its current senses do not have independent revision metadata. Articles remain independent merge units. Immutable `review_event` records merge by event UUID, while rebuildable statistics are recomputed after import. Imports are idempotent by package UUID. Uncontested changes replace older revisions; a concurrent dataset or article edit is preserved as a clearly named conflict copy instead of silently losing either version. Tombstones remain in the change journal until the peer acknowledges their cursors.
+Preloaded datasets are not copied; both devices receive them from the app bundle and refer to stable dataset and sense IDs. A custom dataset is the merge unit because its current senses do not have independent revision metadata. Articles remain independent merge units. Immutable `review_event` records merge by event UUID, while rebuildable statistics are recomputed after import. Imports are idempotent by package UUID. Mutable entries at or below the last received cursor for their source and database are skipped, even when a different package UUID carries the same revision. Acknowledgements still advance, and immutable events merge by UUID. Uncontested changes replace older revisions; a concurrent dataset or article edit is preserved as a clearly named conflict copy instead of silently losing either version. Tombstones remain in the change journal until the peer acknowledges their cursors.
 
 Import first creates a managed `preSync` recovery version, validates archive shape, manifest fields, size limits, and SHA-256 digests, then applies records through repository merge operations. Content and user writes are transactional within their databases; any later failure restores both databases from the recovery version. It never replaces either live database with the peer's database during a successful merge. Settings reports pending changes, known peers, progress, merge counts, and the last sync time.
 
@@ -223,7 +223,7 @@ Coverage includes Rust domain/application/engine/storage tests, frontend locale/
 
 A `vMAJOR.MINOR.PATCH` tag is the release source of truth. CI validates the tag, injects the version, runs all gates, then builds platform artifacts. Release artifact paths are rooted at `target/release/bundle/`.
 
-The current tag workflow produces an unsigned macOS universal DMG and `.app` ZIP. Apple certificates/notarization are intentionally disabled with `--no-sign`; macOS may show a Gatekeeper warning for downloaded artifacts. iPhone IPA release is paused because device distribution requires Apple signing credentials.
+The tag workflow runs read-only quality, visual and universal macOS build jobs in parallel. The release host signs and notarizes the candidate and DMG, validates the app from both distribution formats, and publishes only after all three jobs succeed. See [macOS release](docs/macos-release.md). iOS distribution is separate.
 
 ## 13. Run and build
 

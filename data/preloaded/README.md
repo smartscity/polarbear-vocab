@@ -22,9 +22,7 @@ optional local override for dataset-builder development.
 
 ## Data provenance
 
-These checked-in CSV files were generated from source data obtained from:
-https://github.com/KyleBing/english-vocabulary
+The six CSVs derive from [KyleBing/english-vocabulary](https://github.com/KyleBing/english-vocabulary/tree/731240a848dca14e2cf17510f384312b788863c1/full_line_jsonl)
+under the [BSD 3-Clause License](LICENSE.txt). The checked-in notice accompanies the source and is packaged as `lexicon-LICENSE.txt` in app resources.
 
-Before redistributing these generated CSVs in a public/commercial App Store release,
-audit the upstream dataset provenance and redistribution rights. Do not assume the
-repository's availability alone establishes all downstream content rights.
+At that revision, case-insensitive matching against the corresponding ordered JSONL word lists covers all 30,211 CSV rows. Membership overlap between datasets is expected. This check verifies headwords only. It does not independently establish the provenance of every translation, pronunciation or example. Recheck sources and license terms when replacing the data. Local overrides are for development only.

@@ -36,7 +36,8 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../data/generated/content.db": "content.db"
+      "../data/generated/content.db": "content.db",
+      "../data/preloaded/LICENSE.txt": "lexicon-LICENSE.txt"
     }
   }
 }

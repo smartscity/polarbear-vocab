@@ -32,7 +32,7 @@ pnpm tauri ios run
 pnpm tauri ios build --open
 ```
 
-Both commands rebuild and package the same full `content.db` used by macOS. A new build adds missing preloaded entries to an existing app data directory without deleting learning history or user-created datasets. No database deletion is needed. Audit the supplied CSVs' upstream redistribution rights before publishing them.
+Both commands rebuild and package the same full `content.db` used by macOS. A new build adds missing preloaded entries to an existing app data directory without deleting learning history or user-created datasets. No database deletion is needed. The preloaded dataset license is included in the app resources as `lexicon-LICENSE.txt`.
 
 ## Use
 

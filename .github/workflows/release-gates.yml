@@ -5,6 +5,9 @@ on:
     tags:
       - "v*.*.*"
 
+permissions:
+  contents: read
+
 concurrency:
   group: release-${{ github.ref_name }}
   cancel-in-progress: false
@@ -12,7 +15,6 @@ concurrency:
 env:
   NODE_VERSION: "22"
   PNPM_VERSION: "11.19.0"
-  APP_NAME: "Polarbear-Vocab"
 
 jobs:
   # ------------------------------------------------------------
@@ -187,7 +189,6 @@ jobs:
 
   visual:
     name: UI Visual Gate
-    needs: gate
     runs-on: macos-latest
 
     steps:
@@ -221,15 +222,14 @@ jobs:
   # ------------------------------------------------------------
   # 2. macOS
   # Universal binary: Apple Silicon + Intel
-  # Output: unsigned DMG + APP zip
+  # Build only. The release host verifies the run, signs and notarizes before publication.
   # ------------------------------------------------------------
   build-macos:
     name: macOS Universal
-    needs: [gate, visual]
     runs-on: macos-latest
 
     env:
-      RELEASE_VERSION: ${{ needs.gate.outputs.version }}
+      RELEASE_TAG: ${{ github.ref_name }}
 
     steps:
       - name: Checkout
@@ -248,7 +248,8 @@ jobs:
 
       - name: Sync release version
         run: |
-          node scripts/sync-release-version.mjs "${RELEASE_VERSION}"
+          node scripts/sync-release-version.mjs "${RELEASE_TAG#v}"
+          echo "RELEASE_VERSION=${RELEASE_TAG#v}" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -261,113 +262,29 @@ jobs:
       - name: Rust cache
         uses: swatinem/rust-cache@v2
 
-      - name: Build unsigned macOS Universal app
-        run: |
-          pnpm run tauri build \
-            --target universal-apple-darwin \
-            --bundles app,dmg \
-            --no-sign
+      - name: Build macOS Universal candidate
+        run: pnpm run tauri build --target universal-apple-darwin --bundles app --no-sign
 
-      - name: Collect macOS artifacts
+      - name: Verify and archive candidate
         shell: bash
         run: |
           set -euo pipefail
-
+          app="target/universal-apple-darwin/release/bundle/macos/Polarbear Vocab.app"
+          lipo "$app/Contents/MacOS/polarbear-vocab-app" -verify_arch arm64 x86_64
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$RELEASE_VERSION"
+          cmp data/preloaded/LICENSE.txt "$app/Contents/Resources/lexicon-LICENSE.txt"
+          cmp data/generated/content.db "$app/Contents/Resources/content.db"
           mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent "$app" dist/candidate.app.zip
+          cd dist
+          shasum -a 256 candidate.app.zip > SHA256.txt
+          echo "$GITHUB_SHA" > commit.txt
+          echo "$GITHUB_RUN_ID" > run.txt
 
-          DMG_PATH="$(
-            find target/universal-apple-darwin/release/bundle/dmg \
-              -maxdepth 1 \
-              -type f \
-              -name '*.dmg' \
-              -print \
-              -quit
-          )"
-
-          APP_PATH="$(
-            find target/universal-apple-darwin/release/bundle/macos \
-              -maxdepth 1 \
-              -type d \
-              -name '*.app' \
-              -print \
-              -quit
-          )"
-
-          if [ -z "${DMG_PATH}" ]; then
-            echo "::error::DMG was not generated."
-            exit 1
-          fi
-
-          if [ -z "${APP_PATH}" ]; then
-            echo "::error::.app bundle was not generated."
-            exit 1
-          fi
-
-          cp "${DMG_PATH}" \
-            "dist/${APP_NAME}-${RELEASE_VERSION}-macOS-universal.dmg"
-
-          ditto \
-            -c \
-            -k \
-            --sequesterRsrc \
-            --keepParent \
-            "${APP_PATH}" \
-            "dist/${APP_NAME}-${RELEASE_VERSION}-macOS-universal.app.zip"
-
-          shasum -a 256 \
-            "dist/${APP_NAME}-${RELEASE_VERSION}-macOS-universal.dmg" \
-            "dist/${APP_NAME}-${RELEASE_VERSION}-macOS-universal.app.zip" \
-            > dist/SHA256-macOS.txt
-
-      - name: Upload macOS artifacts
+      - name: Retain candidate for Developer ID signing
         uses: actions/upload-artifact@v4
         with:
-          name: macOS
+          name: macOS-signing-candidate
+          retention-days: 7
           if-no-files-found: error
-          path: |
-            dist/*.dmg
-            dist/*.zip
-            dist/SHA256-macOS.txt
-
-
-  # ------------------------------------------------------------
-  # 3. GitHub Release
-  # macOS artifacts are unsigned. iPhone IPA distribution requires
-  # Apple signing credentials and is not part of this release workflow.
-  # ------------------------------------------------------------
-  release:
-    name: GitHub Release
-    needs:
-      - gate
-      - build-macos
-
-    runs-on: ubuntu-latest
-
-    permissions:
-      contents: write
-
-    steps:
-      - name: Download macOS artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: macOS
-          path: dist
-
-      - name: Show release artifacts
-        run: |
-          find dist -maxdepth 2 -type f -print
-
-      - name: Create GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.gate.outputs.tag }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          gh release create "${TAG}" \
-            dist/* \
-            --repo "${GITHUB_REPOSITORY}" \
-            --title "Polarbear Vocab ${TAG}" \
-            --generate-notes \
-            --verify-tag
+          path: dist/

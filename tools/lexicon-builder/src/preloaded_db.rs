@@ -5,16 +5,26 @@ use rusqlite::{Connection, Transaction, params};
 
 use crate::preloaded_rows::{Batch, Row};
 
-pub fn append(connection: &mut Connection, batch: &Batch) -> anyhow::Result<()> {
+pub fn append(connection: &mut Connection, batch: &Batch, bundled: bool) -> anyhow::Result<()> {
     let transaction = connection.transaction()?;
+    let source = if bundled {
+        [
+            "KyleBing/english-vocabulary derived local CSVs",
+            "BSD-3-Clause",
+            "https://github.com/KyleBing/english-vocabulary",
+            "Copyright (c) 2022-2026, KyleBing. See lexicon-LICENSE.txt in the app resources.",
+        ]
+    } else {
+        [
+            "Development override",
+            "Unverified",
+            "",
+            "Local development only",
+        ]
+    };
     transaction.execute(
         "INSERT INTO source(name, license, url, attribution) VALUES (?1, ?2, ?3, ?4)",
-        params![
-            "KyleBing/english-vocabulary derived local CSVs",
-            "UNVERIFIED-NOT-FOR-REDISTRIBUTION",
-            "https://github.com/KyleBing/english-vocabulary",
-            "Local-only dataset build; upstream redistribution rights must be verified"
-        ],
+        source,
     )?;
     let source_id = transaction.last_insert_rowid();
     for row in &batch.rows {
@@ -185,7 +195,7 @@ mod tests {
                 sequence: sequence as u32,
             })
             .collect();
-        append(&mut connection, &Batch { rows, memberships }).expect("append full dataset");
+        append(&mut connection, &Batch { rows, memberships }, true).expect("append full dataset");
         let counts: (i64, i64) = connection
             .query_row(
                 "SELECT COUNT(*), COUNT(DISTINCT sequence) FROM dataset_item",

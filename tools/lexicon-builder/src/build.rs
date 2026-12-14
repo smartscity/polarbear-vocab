@@ -25,7 +25,8 @@ pub fn build(source_directory: &Path, output: &Path) -> anyhow::Result<()> {
     populate(&mut connection, &manifest, &entries)?;
     if let Some(directory) = preloaded_directory(source_directory) {
         let batch = preloaded_rows::load(&directory, &manifest)?;
-        preloaded_db::append(&mut connection, &batch)?;
+        let bundled = std::env::var_os("POLARBEAR_PRELOADED_DATASETS_DIR").is_none();
+        preloaded_db::append(&mut connection, &batch, bundled)?;
     }
     connection.close().map_err(|(_, error)| error)?;
     fs::rename(&temporary, output)?;
