@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { DatasetsView } from "./features/datasets/DatasetsView";
 import { HomeView } from "./features/home/HomeView";
@@ -30,10 +30,10 @@ export function App() {
   const studyReturnScreen = useRef<NavScreen>("home");
   const showMistakesScreen = useCallback(() => setScreen("mistakes"), []);
   const showStudyScreen = useCallback(() => {
-    if (screen !== "study") studyReturnScreen.current = screen === "datasets" ? "datasets" : "home";
+    if (screen !== "study" && screen !== "session") studyReturnScreen.current = "home";
     setScreen("study");
   }, [screen]);
-  const mistakes = useMistakeFlow(data.selectedDatasetId, data.reportError, showMistakesScreen);
+  const mistakes = useMistakeFlow(data.selectedDatasetId, screen === "mistakes", data.reportError, showMistakesScreen);
   const listening = useListeningFlow(data.reportError);
   const lexicon = useLexiconSearch(data.reportError);
   const exitStudy = useCallback(async () => {
@@ -51,15 +51,17 @@ export function App() {
     speechRate: speechRatePercent / 100,
     speechVoice,
   });
+  useLayoutEffect(() => study.cancelStart, [screen, data.selectedDatasetId, study.cancelStart]);
   const currentDataset = useMemo(
     () => data.datasets.find((dataset) => dataset.id === data.selectedDatasetId),
     [data.datasets, data.selectedDatasetId],
   );
   const openSession = useCallback((datasetId: string, collection: SessionCollection = "unseen") => {
     if (datasetId !== data.home?.dataset.id || datasetId === NOTEBOOK_DATASET_ID) data.changeDataset(datasetId);
+    studyReturnScreen.current = screen === "datasets" ? "datasets" : "home";
     setSessionCollection(collection);
     setScreen("session");
-  }, [data.changeDataset, data.home?.dataset.id]);
+  }, [data.changeDataset, data.home?.dataset.id, screen]);
   const navigate = (destination: NavScreen) => {
     if (destination === "mistakes") void mistakes.show(1, false);
     else setScreen(destination);
@@ -79,7 +81,7 @@ export function App() {
         sessionCollection={sessionCollection}
         study={study}
         onOpenSession={openSession}
-        onCancelSession={() => setScreen("home")}
+        onCancelSession={() => setScreen(studyReturnScreen.current)}
       />
     </AppShell>
   );
@@ -182,6 +184,8 @@ function ScreenView(props: ScreenViewProps) {
     );
   }
   if (props.screen === "study") {
+    const notebook = props.study.collectionType === "my_vocabulary" || props.study.datasetId === NOTEBOOK_DATASET_ID;
+    const dataset = props.data.datasets.find((item) => item.id === props.study.datasetId);
     return (
       <StudyView
         complete={props.study.complete}
@@ -189,11 +193,11 @@ function ScreenView(props: ScreenViewProps) {
         onExit={() => void props.study.exit()}
         onNext={() => void props.study.advance()}
         onPracticeMistakes={() => void props.study.practiceMistakes()}
-        onSpeak={(text) => void speak(text, speechLocale, speechRatePercent / 100, speechVoice)}
+        onSpeak={(text) => void speak(text, speechLocale, speechRatePercent / 100, speechVoice).catch(props.data.reportError)}
         question={props.study.question}
         result={props.study.result}
         summary={props.study.summary}
-        title={props.study.collectionType === "my_vocabulary" ? t("vocabulary.title") : props.currentDataset?.name ?? t("home.dataset")}
+        title={notebook ? t("vocabulary.title") : dataset?.name ?? t("session.eyebrow")}
       />
     );
   }

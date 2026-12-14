@@ -106,11 +106,12 @@ pub fn package_applied(
         .map_err(database_error)
 }
 
-pub fn finish_import(
+pub(super) fn merge_cursors(
     transaction: &Transaction<'_>,
-    manifest: &SyncManifest,
+    device_id: &str,
+    received: SyncCursor,
     acknowledged: SyncCursor,
-    imported_at: i64,
+    updated_at: i64,
 ) -> rusqlite::Result<()> {
     transaction.execute(
         "INSERT INTO sync_peer(
@@ -122,15 +123,34 @@ pub fn finish_import(
            received_user_cursor = MAX(received_user_cursor, excluded.received_user_cursor),
            acknowledged_content_cursor = MAX(acknowledged_content_cursor, excluded.acknowledged_content_cursor),
            acknowledged_user_cursor = MAX(acknowledged_user_cursor, excluded.acknowledged_user_cursor),
-           updated_at = excluded.updated_at",
+           updated_at = MAX(updated_at, excluded.updated_at)",
         params![
-            manifest.source_device_id,
-            manifest.content_cursor,
-            manifest.user_cursor,
+            device_id,
+            received.content,
+            received.user,
             acknowledged.content,
             acknowledged.user,
-            imported_at
+            updated_at
         ],
+    )?;
+    Ok(())
+}
+
+pub fn finish_import(
+    transaction: &Transaction<'_>,
+    manifest: &SyncManifest,
+    acknowledged: SyncCursor,
+    imported_at: i64,
+) -> rusqlite::Result<()> {
+    merge_cursors(
+        transaction,
+        &manifest.source_device_id,
+        SyncCursor {
+            content: manifest.content_cursor,
+            user: manifest.user_cursor,
+        },
+        acknowledged,
+        imported_at,
     )?;
     transaction.execute(
         "INSERT INTO sync_package(package_id, source_device_id, imported_at)

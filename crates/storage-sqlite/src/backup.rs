@@ -10,7 +10,7 @@ use tempfile::TempDir;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-use crate::{SqliteStore, backup_versions, database_error, migrate_content_schema, schema};
+use crate::{SqliteStore, backup_restore, backup_versions, database_error};
 
 const BACKUP_FORMAT: &str = "polarbear-vocab-backup";
 const BACKUP_SCHEMA_VERSION: u32 = 1;
@@ -56,32 +56,9 @@ impl BackupRepository for SqliteStore {
         path: &str,
         app_version: &str,
     ) -> Result<BackupStatusDto, ApplicationError> {
-        let created_at = now();
-        let temporary = tempfile::tempdir().map_err(io_error)?;
-        let content_snapshot = temporary.path().join("content.db");
-        let user_snapshot = temporary.path().join("user.db");
-        {
-            let content = self.content()?;
-            let user = self.user()?;
-            content
-                .backup(MAIN_DB, &content_snapshot, None)
-                .map_err(database_error)?;
-            user.backup(MAIN_DB, &user_snapshot, None)
-                .map_err(database_error)?;
-        }
-        let manifest = BackupManifest {
-            format: BACKUP_FORMAT.to_owned(),
-            schema_version: BACKUP_SCHEMA_VERSION,
-            app_version: app_version.to_owned(),
-            created_at: created_at.clone(),
-        };
-        write_archive(
-            Path::new(path),
-            &manifest,
-            &content_snapshot,
-            &user_snapshot,
-        )?;
-        self.record_last_backup(&created_at)?;
+        let snapshot = snapshot_databases(&*self.content()?, &*self.user()?)?;
+        let created_at = save_snapshot(&snapshot, Path::new(path), app_version)?;
+        record_last_backup(&*self.user()?, &created_at)?;
         Ok(BackupStatusDto {
             last_backup_at: Some(created_at),
         })
@@ -94,24 +71,19 @@ impl BackupRepository for SqliteStore {
     ) -> Result<RestoreResultDto, ApplicationError> {
         let extracted = tempfile::tempdir().map_err(io_error)?;
         extract_archive(Path::new(path), &extracted)?;
-        validate_databases(extracted.path())?;
+        backup_restore::validate(extracted.path())?;
+        // No local writes can slip between the safety snapshot and the restore or rollback.
+        let mut content = self.content()?;
+        let mut user = self.user()?;
+        backup_restore::prepare(extracted.path(), &content, &user)?;
         let automatic_path = backup_versions::new_path(&self.paths.user, "pre-restore")?;
-        let safety_status = self.export_backup(&automatic_path.to_string_lossy(), app_version)?;
-        backup_versions::prune(&self.paths.user, &automatic_path)?;
-        let safety = tempfile::tempdir().map_err(io_error)?;
-        extract_archive(&automatic_path, &safety)?;
-        if let Err(error) = self.restore_databases(extracted.path()) {
-            self.restore_databases(safety.path()).map_err(|rollback_error| {
-                ApplicationError::Infrastructure(format!(
-                    "restore failed ({error}); automatic rollback failed ({rollback_error}); safety backup is {}",
-                    automatic_path.display()
-                ))
-            })?;
-            return Err(error);
-        }
-        if let Some(created_at) = safety_status.last_backup_at {
-            let _ = self.record_last_backup(&created_at);
-        }
+        self.with_safety_copy(
+            &mut content,
+            &mut user,
+            &automatic_path,
+            app_version,
+            |content, user| backup_restore::restore(content, user, extracted.path()),
+        )?;
         Ok(RestoreResultDto {
             automatic_backup_path: automatic_path.to_string_lossy().into_owned(),
         })
@@ -128,42 +100,84 @@ impl BackupRepository for SqliteStore {
 }
 
 impl SqliteStore {
-    pub(crate) fn restore_backup_archive(&self, path: &Path) -> Result<(), ApplicationError> {
-        let extracted = tempfile::tempdir().map_err(io_error)?;
-        extract_archive(path, &extracted)?;
-        validate_databases(extracted.path())?;
-        self.restore_databases(extracted.path())
+    // Both database locks stay held from the snapshot through commit or rollback, so
+    // a failed operation cannot undo a successful concurrent reading-bridge save.
+    pub(super) fn with_safety_copy<T>(
+        &self,
+        content: &mut Connection,
+        user: &mut Connection,
+        path: &Path,
+        app_version: &str,
+        operation: impl FnOnce(&mut Connection, &mut Connection) -> Result<T, ApplicationError>,
+    ) -> Result<T, ApplicationError> {
+        let safety = snapshot_databases(content, user)?;
+        let created_at = save_snapshot(&safety, path, app_version)?;
+        backup_versions::prune(&self.paths.user, path)?;
+        let result = operation(content, user).and_then(|value| {
+            record_last_backup(user, &created_at)?;
+            Ok(value)
+        });
+        if let Err(error) = &result {
+            backup_restore::restore(content, user, safety.path()).map_err(|rollback| {
+                ApplicationError::Infrastructure(format!(
+                    "import failed ({error}); rollback failed ({rollback}); safety backup is {}",
+                    path.display()
+                ))
+            })?;
+        }
+        result
     }
+}
 
-    fn record_last_backup(&self, created_at: &str) -> Result<(), ApplicationError> {
-        self.user()?
-            .execute(
-                "INSERT INTO setting(key, value_json, updated_at) VALUES ('last_backup_at', ?1, ?2)
-                 ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json,
-                    updated_at = excluded.updated_at",
-                params![
-                    serde_json::to_string(created_at)
-                        .map_err(|error| { ApplicationError::Infrastructure(error.to_string()) })?,
-                    Utc::now().timestamp_millis()
-                ],
-            )
+fn snapshot_databases(
+    content: &Connection,
+    user: &Connection,
+) -> Result<TempDir, ApplicationError> {
+    let snapshot = tempfile::tempdir().map_err(io_error)?;
+    for (connection, name) in [(content, "content.db"), (user, "user.db")] {
+        let path = snapshot.path().join(name);
+        connection
+            .backup(MAIN_DB, &path, None)
             .map_err(database_error)?;
-        Ok(())
+        if path.metadata().map_err(io_error)?.len() > MAX_DATABASE_BYTES {
+            return Err(invalid_backup("database exceeds the restore size limit"));
+        }
     }
+    Ok(snapshot)
+}
 
-    fn restore_databases(&self, directory: &Path) -> Result<(), ApplicationError> {
-        let mut content = self.content()?;
-        let mut user = self.user()?;
-        content
-            .restore(MAIN_DB, directory.join("content.db"), None::<fn(_)>)
-            .map_err(database_error)?;
-        migrate_content_schema(&mut content)?;
-        user.restore(MAIN_DB, directory.join("user.db"), None::<fn(_)>)
-            .map_err(database_error)?;
-        schema::initialize_user_schema(&mut user).map_err(database_error)?;
-        check_integrity(&content)?;
-        check_integrity(&user)
-    }
+fn save_snapshot(
+    snapshot: &TempDir,
+    path: &Path,
+    app_version: &str,
+) -> Result<String, ApplicationError> {
+    let manifest = BackupManifest {
+        format: BACKUP_FORMAT.to_owned(),
+        schema_version: BACKUP_SCHEMA_VERSION,
+        app_version: app_version.to_owned(),
+        created_at: now(),
+    };
+    write_archive(
+        path,
+        &manifest,
+        &snapshot.path().join("content.db"),
+        &snapshot.path().join("user.db"),
+    )?;
+    Ok(manifest.created_at)
+}
+
+fn record_last_backup(user: &Connection, created_at: &str) -> Result<(), ApplicationError> {
+    user.execute(
+        "INSERT INTO setting(key, value_json, updated_at) VALUES ('last_backup_at', ?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json,
+            updated_at = excluded.updated_at",
+        params![
+            serde_json::to_string(created_at).map_err(json_error)?,
+            Utc::now().timestamp_millis()
+        ],
+    )
+    .map_err(database_error)?;
+    Ok(())
 }
 
 fn write_archive(
@@ -287,75 +301,11 @@ fn extract_database(
     destination.sync_all().map_err(io_error)
 }
 
-fn validate_databases(directory: &Path) -> Result<(), ApplicationError> {
-    let content = Connection::open(directory.join("content.db")).map_err(database_error)?;
-    check_integrity(&content)?;
-    let content_version = schema_version(&content)?;
-    if content_version != "2" && content_version != "3" && content_version != "4" {
-        return Err(invalid_backup("unsupported content database schema"));
-    }
-    check_required_tables(&content, &["dataset", "dataset_item", "word", "sense"])?;
-    let user = Connection::open(directory.join("user.db")).map_err(database_error)?;
-    check_integrity(&user)?;
-    let user_version = schema_version(&user)?.parse::<u32>().unwrap_or_default();
-    if user_version == 0 || user_version > 9 {
-        return Err(invalid_backup("unsupported user database schema"));
-    }
-    check_required_tables(&user, &["study_session", "review_event", "setting"])?;
-    Ok(())
-}
-
-fn check_required_tables(connection: &Connection, names: &[&str]) -> Result<(), ApplicationError> {
-    for name in names {
-        let exists = connection
-            .query_row(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
-                [name],
-                |_| Ok(()),
-            )
-            .optional()
-            .map_err(database_error)?
-            .is_some();
-        if !exists {
-            return Err(invalid_backup("required database table is missing"));
-        }
-    }
-    Ok(())
-}
-
-fn check_integrity(connection: &Connection) -> Result<(), ApplicationError> {
-    let result: String = connection
-        .query_row("PRAGMA quick_check", [], |row| row.get(0))
-        .map_err(database_error)?;
-    if result != "ok" {
-        return Err(invalid_backup("database integrity check failed"));
-    }
-    let violations: i64 = connection
-        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-            row.get(0)
-        })
-        .map_err(database_error)?;
-    if violations > 0 {
-        return Err(invalid_backup("database foreign-key check failed"));
-    }
-    Ok(())
-}
-
-fn schema_version(connection: &Connection) -> Result<String, ApplicationError> {
-    connection
-        .query_row(
-            "SELECT value FROM schema_meta WHERE key = 'version'",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(database_error)
-}
-
 fn now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
-fn invalid_backup(message: &str) -> ApplicationError {
+pub(super) fn invalid_backup(message: &str) -> ApplicationError {
     ApplicationError::InvalidInput(format!("invalid backup: {message}"))
 }
 

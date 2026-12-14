@@ -156,7 +156,7 @@ pub fn initialize_user_schema(connection: &mut Connection) -> rusqlite::Result<(
         )?;
     }
     if previous_version.unwrap_or_default() < 7 {
-        bootstrap_sync_changes(connection)?;
+        in_immediate_transaction(connection, bootstrap_user_changes)?;
     }
     connection.execute(
         "INSERT INTO schema_meta(key, value) VALUES ('version', '9')
@@ -200,24 +200,21 @@ fn user_schema_version(connection: &Connection) -> rusqlite::Result<Option<u32>>
         .map(|value| value.and_then(|version| version.parse().ok()))
 }
 
-fn bootstrap_sync_changes(connection: &mut Connection) -> rusqlite::Result<()> {
-    let review_has_id = has_column(connection, LegacyTable::ReviewEvent, "id")?;
-    in_immediate_transaction(connection, |transaction| {
-        transaction.execute_batch(
+pub(crate) fn bootstrap_user_changes(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
+    transaction.execute_batch(
+        "INSERT INTO sync_change(entity_kind, entity_id, operation, changed_at)
+           SELECT 'article', id, 'upsert', updated_at FROM article WHERE id NOT LIKE 'builtin.%';
+         INSERT INTO sync_change(entity_kind, entity_id, operation, changed_at)
+           SELECT 'vocabulary', sense_uid, 'upsert', added_at FROM my_vocabulary;",
+    )?;
+    if has_column(transaction, LegacyTable::ReviewEvent, "id")? {
+        transaction.execute(
             "INSERT INTO sync_change(entity_kind, entity_id, operation, changed_at)
-               SELECT 'article', id, 'upsert', updated_at FROM article;
-             INSERT INTO sync_change(entity_kind, entity_id, operation, changed_at)
-               SELECT 'vocabulary', sense_uid, 'upsert', added_at FROM my_vocabulary;",
+             SELECT 'reviewEvent', id, 'upsert', answered_at FROM review_event",
+            [],
         )?;
-        if review_has_id {
-            transaction.execute(
-                "INSERT INTO sync_change(entity_kind, entity_id, operation, changed_at)
-                 SELECT 'reviewEvent', id, 'upsert', answered_at FROM review_event",
-                [],
-            )?;
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 fn migrate_v1_dataset_columns(connection: &mut Connection) -> rusqlite::Result<()> {

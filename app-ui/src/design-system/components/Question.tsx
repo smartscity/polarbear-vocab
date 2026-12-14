@@ -33,7 +33,7 @@ export function AnswerResult({ nextLabel, onNext, onSpeak, result, spaceLabel }:
       <p className="result-mark" data-correct={result.correct}>{result.correct ? "✓" : "×"}</p>
       <button className="speak-title" onClick={() => onSpeak(result.lemma)} type="button"><h2 className="pb-display">{result.lemma}</h2><span aria-hidden="true">🔊</span></button>
       <p className="ipa">{result.ipa}</p><p className="gloss" lang="zh-CN">{result.zhGloss}</p>
-      <button className="example" onClick={() => onSpeak(result.exampleEn)} type="button"><span>{result.exampleEn}<small lang="zh-CN">{result.exampleZh}</small></span><span aria-hidden="true">🔊</span></button>
+      {result.exampleEn && <button className="example" onClick={() => onSpeak(result.exampleEn)} type="button"><span>{result.exampleEn}<small lang="zh-CN">{result.exampleZh}</small></span><span aria-hidden="true">🔊</span></button>}
       <Button onClick={onNext} variant="primary">{nextLabel} <kbd>{spaceLabel}</kbd></Button>
     </section>
   );

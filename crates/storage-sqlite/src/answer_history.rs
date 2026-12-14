@@ -1,9 +1,9 @@
 use chrono::{Local, Utc};
 use polarbear_vocab_application::ApplicationError;
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Transaction, params};
 use uuid::Uuid;
 
-use crate::{SqliteStore, database_error, schema};
+use crate::{SqliteStore, database_error, review_event::ReviewEvent, schema};
 
 pub(super) struct AnswerWrite<'a> {
     pub collection_id: &'a str,
@@ -11,7 +11,8 @@ pub(super) struct AnswerWrite<'a> {
     pub sense_uid: &'a str,
     pub dataset_id: Option<&'a str>,
     pub collection_type: &'a str,
-    pub selected_option_id: &'a str,
+    pub selected_sense_uid: &'a str,
+    pub word_senses: &'a [String],
     pub latency_ms: Option<u32>,
     pub correct: bool,
     pub options_json: String,
@@ -25,18 +26,18 @@ pub(super) fn record_answer(
     let answered_at = now.timestamp_millis();
     let local_date = now.with_timezone(&Local).date_naive().to_string();
     let event_id = Uuid::new_v4().to_string();
+    let senses = serde_json::to_string(write.word_senses)
+        .map_err(|error| ApplicationError::Infrastructure(error.to_string()))?;
     let mut user = store.user()?;
     schema::in_immediate_transaction(&mut user, |transaction| {
         ensure_unanswered(transaction, &write)?;
-        let was_new = transaction
-            .query_row(
-                "SELECT 1 FROM word_stat WHERE sense_uid = ?1",
-                [write.sense_uid],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_none();
-        let is_unique = is_first_attempt_today(transaction, write.sense_uid, &local_date)?;
+        let was_new: bool = transaction.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM word_stat
+             WHERE sense_uid IN (SELECT value FROM json_each(?1)))",
+            [&senses],
+            |row| row.get(0),
+        )?;
+        let is_unique = was_new || is_first_attempt_today(transaction, &senses, &local_date)?;
         insert_review_event(transaction, &write, &event_id, answered_at)?;
         schema::record_sync_change(transaction, "reviewEvent", &event_id, "upsert", answered_at)?;
         update_word_stat(transaction, &write, answered_at)?;
@@ -68,16 +69,16 @@ fn ensure_unanswered(
 
 fn is_first_attempt_today(
     transaction: &Transaction<'_>,
-    sense_uid: &str,
+    senses: &str,
     local_date: &str,
 ) -> rusqlite::Result<bool> {
     transaction.query_row(
         "SELECT NOT EXISTS(
             SELECT 1 FROM review_event
-            WHERE sense_uid = ?1
+            WHERE sense_uid IN (SELECT value FROM json_each(?1))
               AND date(answered_at / 1000, 'unixepoch', 'localtime') = ?2
          )",
-        params![sense_uid, local_date],
+        params![senses, local_date],
         |row| row.get(0),
     )
 }
@@ -88,25 +89,19 @@ fn insert_review_event(
     event_id: &str,
     answered_at: i64,
 ) -> rusqlite::Result<()> {
-    transaction.execute(
-        "INSERT INTO review_event(
-            id, session_id, dataset_id, sense_uid, collection_type, answered_at,
-            correct, selected_sense_uid, latency_ms, options_json
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        params![
-            event_id,
-            write.collection_id,
-            write.dataset_id,
-            write.sense_uid,
-            write.collection_type,
-            answered_at,
-            write.correct,
-            write.selected_option_id,
-            write.latency_ms,
-            write.options_json
-        ],
-    )?;
-    Ok(())
+    ReviewEvent {
+        id: event_id,
+        session_id: write.collection_id,
+        dataset_id: write.dataset_id,
+        sense_uid: write.sense_uid,
+        collection_type: write.collection_type,
+        answered_at,
+        correct: write.correct,
+        selected_sense_uid: Some(write.selected_sense_uid),
+        latency_ms: write.latency_ms,
+        options_json: &write.options_json,
+    }
+    .append(transaction)
 }
 
 fn update_word_stat(

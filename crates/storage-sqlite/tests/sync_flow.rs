@@ -1,15 +1,163 @@
 use std::path::{Path, PathBuf};
 
 use polarbear_vocab_application::{
-    ArticleRepository, DatasetRepository, HomeQueryPort, LexiconRepository, StudyPort,
-    SyncRepository,
+    ArticleRepository, DatasetRepository, HomeQueryPort, LexiconRepository, ReadingRepository,
+    StudyPort, SyncRepository,
 };
 use polarbear_vocab_domain::{
-    CollectionSpec, DatasetImportPlan, DatasetImportStrategy, ImportedSense,
+    CollectionSpec, DatasetImportPlan, DatasetImportStrategy, ImportedSense, ReadingCapture,
 };
 use polarbear_vocab_storage_sqlite::{DatabasePaths, SqliteStore};
 use rusqlite::{Connection, params};
 use tempfile::TempDir;
+
+fn exchange(fixture: &Fixture, source: &SqliteStore, target: &SqliteStore, name: &str) {
+    let archive = fixture.sync_path(name);
+    source.export_sync(path(&archive), "0.3.3").unwrap();
+    target.import_sync(path(&archive), "0.3.3").unwrap();
+}
+
+#[test]
+fn a_concurrent_resave_survives_a_remove_and_a_later_informed_remove_wins() {
+    for remove_arrives_first in [true, false] {
+        let fixture = Fixture::new();
+        let mac = fixture.store("mac");
+        let phone = fixture.store("phone");
+        let uid = "word1.n.01";
+        mac.add_to_my_vocabulary(uid).unwrap();
+        exchange(&fixture, &mac, &phone, "initial");
+        exchange(&fixture, &phone, &mac, "ack");
+        mac.remove_from_my_vocabulary(uid).unwrap();
+        phone.remove_from_my_vocabulary(uid).unwrap();
+        phone.add_to_my_vocabulary(uid).unwrap();
+        let (first, second) = if remove_arrives_first {
+            (&mac, &phone)
+        } else {
+            (&phone, &mac)
+        };
+        exchange(&fixture, first, second, "first");
+        exchange(&fixture, second, first, "second");
+        exchange(&fixture, first, second, "acknowledge");
+        for store in [&mac, &phone] {
+            assert!(store.search_lexicon("word1", 1).unwrap()[0].in_my_vocabulary);
+        }
+        mac.remove_from_my_vocabulary(uid).unwrap();
+        exchange(&fixture, &mac, &phone, "informed-delete");
+        assert!(!phone.search_lexicon("word1", 1).unwrap()[0].in_my_vocabulary);
+    }
+}
+
+#[test]
+fn returning_a_renamed_snapshot_preserves_local_reading_edits_and_ownership() {
+    let fixture = Fixture::new();
+    let mac = fixture.store("mac");
+    let phone = fixture.store("phone");
+    let capture = ReadingCapture {
+        request_id: uuid::Uuid::new_v4().to_string(),
+        selected_text: "newterm".into(),
+        sense_uid: None,
+        sentence: "A newterm.".into(),
+        title: "Article".into(),
+        file_path: None,
+        heading: String::new(),
+        line: None,
+    };
+    mac.save_capture(&capture).unwrap();
+    let snapshot = mac.create_dataset_from_vocabulary("Snapshot").unwrap();
+    exchange(&fixture, &mac, &phone, "snapshot");
+    let mut local = mac
+        .list_vocabulary(0)
+        .unwrap()
+        .items
+        .remove(0)
+        .editable_entry
+        .unwrap();
+    local.gloss_zh = "Local correction".into();
+    mac.update_entry(&local).unwrap();
+    phone.rename_dataset(&snapshot.id, "New name").unwrap();
+    exchange(&fixture, &phone, &mac, "renamed");
+    let item = mac.list_vocabulary(0).unwrap().items.remove(0);
+    assert_eq!(item.editable_entry, Some(local));
+    assert_eq!(mac.get_home(&snapshot.id).unwrap().dataset.name, "New name");
+}
+
+#[test]
+fn a_returning_snapshot_cannot_replace_a_locally_bundled_definition() {
+    let fixture = Fixture::new();
+    let mac = fixture.store("mac");
+    let phone = fixture.store("phone");
+    let uid = "word1.n.01";
+    mac.add_to_my_vocabulary(uid).unwrap();
+    mac.create_dataset_from_vocabulary("Snapshot").unwrap();
+    let local = Connection::open(fixture.directory.path().join("phone/content.db")).unwrap();
+    local
+        .execute(
+            "UPDATE sense SET zh_gloss='Updated in this edition' WHERE uid=?1",
+            [uid],
+        )
+        .unwrap();
+    exchange(&fixture, &mac, &phone, "snapshot");
+    let entry = phone.search_lexicon("word1", 1).unwrap().remove(0);
+    assert_eq!(entry.zh_gloss, "Updated in this edition");
+    assert!(entry.in_my_vocabulary);
+}
+
+#[test]
+fn a_reused_answer_id_with_changed_content_cannot_be_silently_acknowledged() {
+    let fixture = Fixture::new();
+    let mac = fixture.store("mac");
+    let phone = fixture.store("phone");
+    answer_one_word(&mac);
+    exchange(&fixture, &mac, &phone, "original");
+    let source = Connection::open(fixture.directory.path().join("mac/user.db")).unwrap();
+    // Simulate a damaged source that reuses the same event ID.
+    source
+        .execute("UPDATE review_event SET latency_ms = latency_ms + 1", [])
+        .unwrap();
+    create_dataset(&mac, "Must roll back", "other.n.01");
+    let archive = fixture.sync_path("damaged");
+    mac.export_sync(path(&archive), "0.3.3").unwrap();
+    assert!(phone.import_sync(path(&archive), "0.3.3").is_err());
+    assert!(!dataset_names(&phone).contains(&"Must roll back".to_owned()));
+    assert_eq!(phone.get_home("test").unwrap().totals.explored, 1);
+    let target = Connection::open(fixture.directory.path().join("phone/user.db")).unwrap();
+    let latency: i64 = target
+        .query_row("SELECT latency_ms FROM review_event", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(latency, 900);
+}
+
+#[test]
+fn sync_rebuild_counts_the_same_spelling_once_even_across_different_sense_ids() {
+    let fixture = Fixture::new();
+    let mac = fixture.store("mac");
+    let phone = fixture.store("phone");
+    for uid in ["word1.n.01", "word2.n.01"] {
+        let session = mac
+            .start_collection(
+                &CollectionSpec::Custom {
+                    sense_uids: vec![uid.to_owned()],
+                },
+                None,
+            )
+            .unwrap();
+        let question = mac.next_question(&session.collection_id).unwrap().unwrap();
+        mac.submit_answer(&session.collection_id, &question.question_id, uid, Some(50))
+            .unwrap();
+    }
+    let local = Connection::open(fixture.directory.path().join("phone/content.db")).unwrap();
+    local
+        .execute("UPDATE word SET lemma = 'WORD1' WHERE id = 2", [])
+        .unwrap();
+    exchange(&fixture, &mac, &phone, "attempts");
+    let user = Connection::open(fixture.directory.path().join("phone/user.db")).unwrap();
+    let counts: (u32, u32, u32, u32) = user.query_row(
+        "SELECT (SELECT COUNT(*) FROM review_event), (SELECT COUNT(*) FROM word_stat),
+            (SELECT SUM(new_word_count) FROM study_session), (SELECT SUM(unique_word_count) FROM daily_stat)",
+        [],|r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+    ).unwrap();
+    assert_eq!(counts, (2, 2, 1, 1));
+}
 
 #[test]
 fn delayed_packages_cannot_revert_newer_changes_or_resurrect_deleted_items() {
@@ -358,4 +506,28 @@ fn create_content(path: &Path) {
 
 fn path(value: &Path) -> &str {
     value.to_str().unwrap()
+}
+
+#[test]
+fn simultaneous_imports_commit_once_and_produce_one_safety_copy() {
+    use polarbear_vocab_application::BackupRepository;
+    let fixture = Fixture::new();
+    let mac = fixture.store("mac");
+    let phone = fixture.store("phone");
+    mac.save_article("Only once", "Offline import.").unwrap();
+    let file = fixture.sync_path("parallel");
+    mac.export_sync(path(&file), "0.3.3").unwrap();
+    let start = std::sync::Barrier::new(2);
+    let import = || {
+        start.wait();
+        phone.import_sync(path(&file), "0.3.3").unwrap()
+    };
+    let (a, b) = std::thread::scope(|scope| {
+        let other = scope.spawn(import);
+        (import(), other.join().unwrap())
+    });
+    assert_ne!(a.already_applied, b.already_applied);
+    assert_eq!(a.article_count + b.article_count, 1);
+    assert_eq!(phone.list_backup_versions().unwrap().len(), 1);
+    assert_eq!(article_titles(&phone), ["Only once"]);
 }

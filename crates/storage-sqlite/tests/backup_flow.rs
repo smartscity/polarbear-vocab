@@ -189,3 +189,6 @@ fn create_content(path: &PathBuf) {
         )
         .unwrap();
 }
+
+#[path = "backup_flow/recovery.rs"]
+mod recovery;

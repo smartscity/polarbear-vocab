@@ -1,5 +1,5 @@
 use polarbear_vocab_application::{
-    ApplicationError, DatasetRepository, HomeQueryPort, LexiconRepository,
+    ApplicationError, DatasetRepository, HomeQueryPort, LexiconRepository, MistakeQueryPort,
 };
 use polarbear_vocab_application::{ReadingRepository, StudyPort};
 use polarbear_vocab_domain::{CollectionSpec, NOTEBOOK_DATASET_ID, ReadingCapture, ReadingRecord};
@@ -95,6 +95,126 @@ fn growth_with_multiple_senses_has_one_dataset_word_and_keeps_both_sources() {
         )
         .unwrap();
     assert_eq!(saved, "growth.1");
+}
+
+fn import_bank_senses(store: &SqliteStore) -> String {
+    let dataset = store.create_dataset("Dictionary").unwrap();
+    let entries = vec![
+        imported_sense("bank.1", "Bank", "institution"),
+        imported_sense("bank.2", "bank", "river edge"),
+    ];
+    store
+        .import_dataset(
+            &dataset.id,
+            &DatasetImportPlan { entries },
+            DatasetImportStrategy::AddOnly,
+        )
+        .unwrap();
+    dataset.id
+}
+
+fn answer_second_bank_sense_incorrectly(store: &SqliteStore) {
+    let id = store
+        .start_collection(
+            &CollectionSpec::Custom {
+                sense_uids: vec!["bank.2".into()],
+            },
+            None,
+        )
+        .unwrap()
+        .collection_id;
+    let question = store.next_question(&id).unwrap().unwrap();
+    let wrong = question
+        .options
+        .iter()
+        .find(|item| item.sense_uid != "bank.2")
+        .unwrap();
+    store
+        .submit_answer(&id, &question.question_id, &wrong.option_id, None)
+        .unwrap();
+}
+
+#[test]
+fn an_existing_installation_repairs_legacy_counts_without_sync_or_restore() {
+    let fixture = Fixture::new();
+    let store = fixture.store();
+    let dataset_id = import_bank_senses(&store);
+    answer_second_bank_sense_incorrectly(&store);
+    let session = store
+        .start_collection(&CollectionSpec::Dataset { dataset_id }, None)
+        .unwrap();
+    let id = session.collection_id;
+    let question = store.next_question(&id).unwrap().unwrap();
+    store
+        .submit_answer(&id, &question.question_id, "bank.1", None)
+        .unwrap();
+    drop(store);
+    let user = Connection::open(fixture.directory.path().join("user.db")).unwrap();
+    user.execute_batch(
+        "DELETE FROM schema_meta WHERE key = 'word_statistics';
+         UPDATE study_session SET new_word_count = 1;
+         UPDATE daily_stat SET unique_word_count = 2;",
+    )
+    .unwrap();
+    drop(fixture.store());
+    let counts: (u32, u32, u32) = user
+        .query_row(
+            "SELECT (SELECT SUM(new_word_count) FROM study_session),
+                (SELECT MAX(unique_word_count) FROM daily_stat), COUNT(*) FROM review_event",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(counts, (1, 1, 2));
+}
+
+#[test]
+fn csv_senses_share_word_progress_without_losing_entries_or_export_rows() {
+    let fixture = Fixture::new();
+    let store = fixture.store();
+    let dataset_id = import_bank_senses(&store);
+    let path = fixture.directory.path().join("bank.csv");
+    assert_eq!(
+        store
+            .export_dataset(&dataset_id, path.to_str().unwrap())
+            .unwrap(),
+        2
+    );
+    assert_eq!(store.search_lexicon("bank", 10).unwrap().len(), 2);
+    let listed = store
+        .list_datasets()
+        .unwrap()
+        .into_iter()
+        .find(|row| row.id == dataset_id)
+        .unwrap();
+    assert_eq!(listed.word_count, 1);
+    store.add_to_my_vocabulary("bank.1").unwrap();
+    answer_second_bank_sense_incorrectly(&store);
+    for dataset_id in [dataset_id.as_str(), NOTEBOOK_DATASET_ID] {
+        let home = store.get_home(dataset_id).unwrap();
+        assert_eq!(home.dataset.word_count, 1);
+        assert_eq!((home.progress.total, home.progress.answered), (1, 1));
+        let words = store.list_wrong_words(Some(dataset_id), 1, false).unwrap();
+        assert_eq!(words[0].sense_uid, "bank.1");
+    }
+    let session = store
+        .start_collection(&CollectionSpec::Dataset { dataset_id }, None)
+        .unwrap();
+    assert_eq!(session.total_count, 1);
+    let question = store
+        .next_question(&session.collection_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(question.sense_uid, "bank.1");
+    let result = store
+        .submit_answer(
+            &session.collection_id,
+            &question.question_id,
+            &question.sense_uid,
+            None,
+        )
+        .unwrap();
+    assert!(!result.was_new);
 }
 
 #[test]
@@ -213,6 +333,25 @@ fn insufficient_distractors_allow_local_entry_enrichment_and_self_assessment() {
         .unwrap();
     assert_eq!(question.sense_uid, entry.sense_uid);
     assert!(question.self_assessment);
+    let answer = store
+        .submit_answer(
+            &session.collection_id,
+            &question.question_id,
+            &question.options[1].option_id,
+            None,
+        )
+        .unwrap();
+    assert!(!answer.correct);
+    assert_eq!(answer.selected_sense_uid, entry.sense_uid);
+    let selected: String = Connection::open(fixture.directory.path().join("user.db"))
+        .unwrap()
+        .query_row(
+            "SELECT selected_sense_uid FROM review_event WHERE correct=0",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(selected, entry.sense_uid);
 }
 
 #[test]

@@ -20,20 +20,7 @@ impl NotebookMember {
 impl SqliteStore {
     pub(crate) fn word_senses(&self, uid: &str) -> Result<Vec<String>, ApplicationError> {
         let content = self.content()?;
-        let mut statement = content.prepare(
-            "SELECT s.uid FROM sense s JOIN word w ON w.id=s.word_id
-             WHERE lower(w.lemma)=(SELECT lower(w2.lemma) FROM sense s2 JOIN word w2 ON w2.id=s2.word_id WHERE s2.uid=?1)",
-        ).map_err(database_error)?;
-        let rows = statement
-            .query_map([uid], |row| row.get(0))
-            .map_err(database_error)?;
-        let mut uids = rows
-            .collect::<rusqlite::Result<Vec<String>>>()
-            .map_err(database_error)?;
-        if uids.is_empty() {
-            uids.push(uid.to_owned());
-        }
-        Ok(uids)
+        read_model::word_senses(&content, uid).map_err(database_error)
     }
 
     pub(crate) fn notebook_members(

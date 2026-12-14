@@ -195,9 +195,10 @@ fn mistake_filters_count_words_across_senses_like_home_and_practice() {
             .iter()
             .find(|item| item.sense_uid != uid)
             .unwrap();
-        store
+        let answer = store
             .submit_answer(id, &question.question_id, &wrong.option_id, None)
             .unwrap();
+        assert_eq!(answer.was_new, uid == "word1.n.02");
         let words = store.list_wrong_words(Some("test"), 1, true).unwrap();
         assert_eq!(words.len(), 1);
         assert_eq!(words[0].sense_uid, "word1.n.01");
@@ -210,6 +211,16 @@ fn mistake_filters_count_words_across_senses_like_home_and_practice() {
     assert_eq!(mistakes.len(), 1);
     assert_eq!(mistakes[0].wrong_count, 2);
     assert_eq!(store.list_wrong_words(None, 1, false).unwrap().len(), 1);
+    let counts: (u32, u32, u32) = Connection::open(fixture.user_path())
+        .unwrap()
+        .query_row(
+            "SELECT (SELECT SUM(new_word_count) FROM study_session),
+                (SELECT MAX(unique_word_count) FROM daily_stat), COUNT(*) FROM review_event",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(counts, (1, 1, 2));
 }
 
 #[test]

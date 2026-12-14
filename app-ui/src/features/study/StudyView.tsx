@@ -51,7 +51,7 @@ export function StudyView(props: StudyViewProps) {
       className={`study-page${props.result ? " study-page--answer-result" : ""}`}
       onClick={props.result ? (event) => advanceFromResult(event, props.onNext) : undefined}
     >
-      <div className="study-toolbar"><button onClick={props.onExit} type="button">← {props.title}</button><span>{t("study.answered", { count: props.question?.answeredCount ?? 0 })}</span></div>
+      <div className="study-toolbar"><button onClick={props.onExit} type="button">← {props.title}</button><span>{t("study.answered", { count: props.summary.answered })}</span></div>
       {props.result ? <AnswerResult nextLabel={t("study.next")} onNext={props.onNext} onSpeak={props.onSpeak} result={props.result} spaceLabel={t("study.space")} /> : null}
       {!props.result && props.question ? (
         <QuestionCard count={`${props.question.answeredCount + 1} / ${props.question.totalCount}`} prompt={props.question.promptZh}>
@@ -79,10 +79,16 @@ type StudyKeyboardProps = Pick<StudyViewProps, "onExit" | "onNext" | "onSpeak" |
 function useStudyKeyboard(props: StudyKeyboardProps) {
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('input, select, textarea, [contenteditable="true"], [role="dialog"]')) return;
       if (event.key === "Escape") props.onExit();
-      if (props.result && event.code === "Space") props.onNext();
+      if (props.result && event.code === "Space" && !target?.closest("button, a")) {
+        event.preventDefault();
+        props.onNext();
+      }
       if (props.result && event.key.toLowerCase() === "r") props.onSpeak(props.result.lemma);
-      if (props.result && event.key.toLowerCase() === "s") props.onSpeak(props.result.exampleEn);
+      if (props.result?.exampleEn && event.key.toLowerCase() === "s") props.onSpeak(props.result.exampleEn);
       if (!props.result && props.question && ["1", "2", "3", "4"].includes(event.key)) {
         const option = props.question.options[Number(event.key) - 1];
         if (option) void props.onAnswer(option.optionId);

@@ -7,16 +7,34 @@ use rusqlite::{Connection, OptionalExtension};
 use crate::session_random;
 
 pub fn list_datasets(connection: &Connection) -> rusqlite::Result<Vec<DatasetSummary>> {
+    dataset_summaries(connection, None)
+}
+
+pub fn dataset_summary(
+    connection: &Connection,
+    dataset_id: &str,
+) -> rusqlite::Result<Option<DatasetSummary>> {
+    Ok(dataset_summaries(connection, Some(dataset_id))?.pop())
+}
+
+// Imported senses can have separate word rows. Match the notebook's case-insensitive
+// spelling for counts and practice, while preserving individual sense UIDs in storage.
+fn dataset_summaries(
+    connection: &Connection,
+    dataset_id: Option<&str>,
+) -> rusqlite::Result<Vec<DatasetSummary>> {
     let mut statement = connection.prepare(
         "SELECT d.id, d.name, d.created_at, d.updated_at, d.preloaded,
-                COUNT(DISTINCT s.word_id)
+                COUNT(DISTINCT lower(w.lemma))
          FROM dataset d
          LEFT JOIN dataset_item di ON di.dataset_id = d.id
          LEFT JOIN sense s ON s.uid = di.sense_uid
+         LEFT JOIN word w ON w.id = s.word_id
+         WHERE ?1 IS NULL OR d.id = ?1
          GROUP BY d.id
          ORDER BY d.preloaded DESC, d.created_at, d.name",
     )?;
-    let rows = statement.query_map([], |row| {
+    let rows = statement.query_map([dataset_id], |row| {
         Ok(DatasetSummary {
             id: row.get(0)?,
             name: row.get(1)?,
@@ -29,34 +47,6 @@ pub fn list_datasets(connection: &Connection) -> rusqlite::Result<Vec<DatasetSum
     rows.collect()
 }
 
-pub fn dataset_summary(
-    connection: &Connection,
-    dataset_id: &str,
-) -> rusqlite::Result<Option<DatasetSummary>> {
-    connection
-        .query_row(
-            "SELECT d.id, d.name, d.created_at, d.updated_at, d.preloaded,
-                    COUNT(DISTINCT s.word_id)
-             FROM dataset d
-             LEFT JOIN dataset_item di ON di.dataset_id = d.id
-             LEFT JOIN sense s ON s.uid = di.sense_uid
-             WHERE d.id = ?1
-             GROUP BY d.id",
-            [dataset_id],
-            |row| {
-                Ok(DatasetSummary {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    created_at: row.get(2)?,
-                    updated_at: row.get(3)?,
-                    preloaded: row.get(4)?,
-                    word_count: row.get(5)?,
-                })
-            },
-        )
-        .optional()
-}
-
 pub fn dataset_sense_uids(
     connection: &Connection,
     dataset_id: &str,
@@ -65,10 +55,11 @@ pub fn dataset_sense_uids(
         "SELECT uid FROM (
            SELECT s.uid, di.sequence,
              ROW_NUMBER() OVER (
-               PARTITION BY s.word_id ORDER BY di.sequence, s.uid
+               PARTITION BY lower(w.lemma) ORDER BY di.sequence, s.uid
              ) AS word_rank
            FROM dataset_item di
            JOIN sense s ON s.uid = di.sense_uid
+           JOIN word w ON w.id = s.word_id
            WHERE di.dataset_id = ?1
          ) WHERE word_rank = 1 ORDER BY sequence, uid",
     )?;
@@ -77,19 +68,36 @@ pub fn dataset_sense_uids(
 }
 
 pub fn all_sense_uids(connection: &Connection) -> rusqlite::Result<Vec<String>> {
-    let mut statement =
-        connection.prepare("SELECT MIN(uid) FROM sense GROUP BY word_id ORDER BY MIN(uid)")?;
+    let mut statement = connection.prepare(
+        "SELECT MIN(s.uid) FROM sense s JOIN word w ON w.id=s.word_id
+         GROUP BY lower(w.lemma) ORDER BY MIN(s.uid)",
+    )?;
     let rows = statement.query_map([], |row| row.get(0))?;
     rows.collect()
 }
 
-pub fn sense_word_uids(connection: &Connection) -> rusqlite::Result<HashMap<String, String>> {
+pub fn sense_lemmas(connection: &Connection) -> rusqlite::Result<HashMap<String, String>> {
     let mut statement = connection.prepare(
-        "SELECT sense.uid, word.uid
+        "SELECT sense.uid, lower(word.lemma)
          FROM sense JOIN word ON word.id = sense.word_id",
     )?;
     let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
     rows.collect()
+}
+
+pub fn word_senses(content: &Connection, uid: &str) -> rusqlite::Result<Vec<String>> {
+    let mut statement = content.prepare(
+        "SELECT s.uid FROM sense s JOIN word w ON w.id=s.word_id
+         WHERE lower(w.lemma)=(SELECT lower(w2.lemma) FROM sense s2
+           JOIN word w2 ON w2.id=s2.word_id WHERE s2.uid=?1)",
+    )?;
+    let mut uids = statement
+        .query_map([uid], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    if uids.is_empty() {
+        uids.push(uid.to_owned());
+    }
+    Ok(uids)
 }
 
 pub fn sense_details(

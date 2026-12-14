@@ -31,133 +31,159 @@ export interface SessionSummary {
   newWords: number;
 }
 
-export function useStudyFlow(options: StudyFlowOptions) {
-  const { collectionEmptyMessage, onError, onExit, onStart, speechLocale, speechRate, speechVoice } = options;
+interface Study {
+  session: CollectionSession;
+  question: QuizQuestion | null;
+  result: AnswerResult | null;
+  questionStarted: number;
+}
+
+function present(session: CollectionSession, question: QuizQuestion | null): Study {
+  return { session, question, result: null, questionStarted: performance.now() };
+}
+
+function recordResult(study: Study, result: AnswerResult): Study {
+  const session = study.session;
+  const wrong = session.wrongSenseUids;
+  return {
+    ...study,
+    result,
+    session: {
+      ...session,
+      answeredCount: session.answeredCount + 1,
+      correctCount: session.correctCount + Number(result.correct),
+      wrongCount: session.wrongCount + Number(!result.correct),
+      newWordCount: session.newWordCount + Number(result.wasNew),
+      wrongSenseUids: result.correct || wrong.includes(result.correctSenseUid)
+        ? wrong
+        : [...wrong, result.correctSenseUid],
+    },
+  };
+}
+
+function useInterruptedSession(active: boolean, onError: StudyFlowOptions["onError"]) {
   const [session, setSession] = useState<CollectionSession | null>(null);
-  const [question, setQuestion] = useState<QuizQuestion | null>(null);
-  const [result, setResult] = useState<AnswerResult | null>(null);
-  const [complete, setComplete] = useState(false);
-  const [questionStarted, setQuestionStarted] = useState(0);
-  const [summary, setSummary] = useState<SessionSummary>({ answered: 0, correct: 0, wrong: 0, newWords: 0 });
-  const [wrongSenseUids, setWrongSenseUids] = useState<string[]>([]);
-  const [resumableSession, setResumableSession] = useState<CollectionSession | null>(null);
-  const advancing = useRef(false);
-
   useEffect(() => {
-    if (!("__TAURI_INTERNALS__" in window)) return;
-    void getResumableSession().then(setResumableSession).catch(onError);
-  }, [onError]);
-
-  const begin = useCallback(async (spec: CollectionSpec, limit?: number) => {
-    try {
-      const nextSession = await startCollection(spec, limit);
-      if (nextSession.totalCount === 0) {
-        onError(collectionEmptyMessage);
-        return;
-      }
-      const firstQuestion = await nextQuestion(nextSession.collectionId);
-      if (!firstQuestion) {
-        await finishSession(nextSession.sessionId).catch(() => undefined);
-        onError(collectionEmptyMessage);
-        return;
-      }
-      setSession(nextSession);
-      setQuestion(firstQuestion);
-      setQuestionStarted(Date.now());
-      setResult(null);
-      setComplete(false);
-      setSummary({ answered: 0, correct: 0, wrong: 0, newWords: 0 });
-      setWrongSenseUids([]);
-      setResumableSession(null);
-      onStart();
-    } catch (error) {
-      onError(error);
-    }
-  }, [collectionEmptyMessage, onError, onStart]);
-
-  const resume = useCallback(async () => {
-    if (!resumableSession) return;
-    try {
-      const pending = await nextQuestion(resumableSession.collectionId);
-      if (!pending) return;
-      setSession(resumableSession);
-      setQuestion(pending);
-      setQuestionStarted(Date.now());
-      setResult(null);
-      setComplete(false);
-      setSummary({
-        answered: resumableSession.answeredCount,
-        correct: resumableSession.correctCount,
-        wrong: resumableSession.wrongCount,
-        newWords: resumableSession.newWordCount,
-      });
-      setWrongSenseUids(resumableSession.wrongSenseUids);
-      setResumableSession(null);
-      onStart();
-    } catch (error) {
-      onError(error);
-    }
-  }, [onError, onStart, resumableSession]);
-
-  const answer = useCallback(async (optionId: string) => {
-    if (!session || !question || result) return false;
-    try {
-      const answerResult = await submitAnswer(
-        session.collectionId,
-        question.questionId,
-        optionId,
-        Date.now() - questionStarted,
-      );
-      setResult(answerResult);
-      setSummary((current) => ({
-        answered: current.answered + 1,
-        correct: current.correct + Number(answerResult.correct),
-        wrong: current.wrong + Number(!answerResult.correct),
-        newWords: current.newWords + Number(answerResult.wasNew),
-      }));
-      if (!answerResult.correct) {
-        setWrongSenseUids((current) => current.includes(answerResult.correctSenseUid)
-          ? current
-          : [...current, answerResult.correctSenseUid]);
-      }
-      void speak(answerResult.lemma, speechLocale, speechRate, speechVoice).catch(() => undefined);
-      return true;
-    } catch (error) {
-      onError(error);
-      return false;
-    }
-  }, [onError, question, questionStarted, result, session, speechLocale, speechRate, speechVoice]);
-
-  const advance = useCallback(async () => {
-    if (!session || advancing.current) return;
-    advancing.current = true;
-    try {
-      const upcoming = await nextQuestion(session.collectionId);
-      setResult(null);
-      setQuestion(upcoming);
-      setQuestionStarted(Date.now());
-      setComplete(upcoming === null);
-    } catch (error) {
-      onError(error);
-    } finally {
-      advancing.current = false;
-    }
-  }, [onError, session]);
-
-  const exit = useCallback(async () => {
-    if (session) await finishSession(session.sessionId).catch(() => undefined);
     setSession(null);
-    setQuestion(null);
-    setResult(null);
-    setResumableSession(null);
-    await onExit();
-  }, [onExit, session]);
+    if (active || !("__TAURI_INTERNALS__" in window)) return;
+    let current = true;
+    void getResumableSession()
+      .then((pending) => { if (current) setSession(pending); })
+      .catch((error: unknown) => { if (current) onError(error); });
+    return () => { current = false; };
+  }, [active, onError]);
+  return session;
+}
 
-  const practiceMistakes = useCallback(async () => {
-    if (wrongSenseUids.length === 0) return;
-    if (session) await finishSession(session.sessionId).catch(() => undefined);
-    await begin({ type: "custom", senseUids: wrongSenseUids });
-  }, [begin, session, wrongSenseUids]);
+function useSessionStart(options: StudyFlowOptions, setStudy: (next: Study) => void) {
+  const launch = useRef<symbol | null>(null);
+  const cancelStart = useCallback(() => { launch.current = null; }, []);
+  const start = async (load: () => Promise<CollectionSession>, resume: boolean, previous?: string) => {
+    if (launch.current) return;
+    const token = Symbol();
+    launch.current = token;
+    let created: string | undefined;
+    try {
+      const session = await load();
+      if (!resume) created = session.sessionId;
+      if (launch.current !== token) return;
+      const first = session.totalCount ? await nextQuestion(session.collectionId) : null;
+      if (launch.current !== token) return;
+      if (!first) {
+        options.onError(options.collectionEmptyMessage);
+        return;
+      }
+      if (previous) await finishSession(previous);
+      if (launch.current !== token) return;
+      created = undefined;
+      setStudy(present(session, first));
+      options.onStart();
+    } catch (error) {
+      if (launch.current === token) options.onError(error);
+    } finally {
+      // A cancelled or failed launch must not leave a new, empty session as the latest checkpoint.
+      if (created) await finishSession(created).catch(options.onError);
+      if (launch.current === token) launch.current = null;
+    }
+  };
+  return { cancelStart, launch, start };
+}
 
-  return { advance, answer, begin, collectionType: session?.collectionType, complete, exit, practiceMistakes, question, result, resumableSession, resume, summary };
+function useQuestionActions(study: Study | null, options: StudyFlowOptions, setStudy: (next: Study | null) => void) {
+  const pending = useRef<Promise<boolean> | null>(null);
+  const exiting = useRef(false);
+  const run = async (action: () => Promise<void>) => {
+    if (pending.current || exiting.current) return false;
+    pending.current = action().then(() => true, (error: unknown) => {
+      options.onError(error);
+      return false;
+    });
+    try { return await pending.current; } finally { pending.current = null; }
+  };
+  const answer = async (optionId: string) => {
+    const question = study?.question;
+    if (!study || !question || study.result) return false;
+    return run(async () => {
+      const latency = Math.min(0xffffffff, Math.round(performance.now() - study.questionStarted));
+      const result = await submitAnswer(study.session.collectionId, question.questionId, optionId, latency);
+      setStudy(recordResult(study, result));
+      if (!exiting.current) {
+        void speak(result.lemma, options.speechLocale, options.speechRate, options.speechVoice).catch(() => undefined);
+      }
+    });
+  };
+  const advance = async () => {
+    if (!study?.result) return;
+    await run(async () => {
+      setStudy(present(study.session, await nextQuestion(study.session.collectionId)));
+    });
+  };
+  const exit = async () => {
+    if (!study || exiting.current) return;
+    exiting.current = true;
+    try {
+      if (pending.current && !(await pending.current)) return;
+      await finishSession(study.session.sessionId);
+      setStudy(null);
+      await options.onExit();
+    } catch (error) {
+      options.onError(error);
+    } finally {
+      exiting.current = false;
+    }
+  };
+  return { advance, answer, exit, exiting };
+}
+
+export function useStudyFlow(options: StudyFlowOptions) {
+  const [study, setStudy] = useState<Study | null>(null);
+  const resumableSession = useInterruptedSession(!!study, options.onError);
+  const { cancelStart, launch, start } = useSessionStart(options, setStudy);
+  const { advance, answer, exit, exiting } = useQuestionActions(study, options, setStudy);
+  const session = study?.session;
+  const begin = (spec: CollectionSpec, limit?: number) =>
+    start(() => startCollection(spec, limit), false);
+  const resume = async () => {
+    if (resumableSession) await start(async () => resumableSession, true);
+  };
+  const practiceMistakes = async () => {
+    if (exiting.current || !session?.wrongSenseUids.length) return;
+    const spec: CollectionSpec = { type: "custom", senseUids: session.wrongSenseUids };
+    await start(() => startCollection(spec), false, session.sessionId);
+  };
+  const summary: SessionSummary = {
+    answered: session?.answeredCount ?? 0,
+    correct: session?.correctCount ?? 0,
+    wrong: session?.wrongCount ?? 0,
+    newWords: session?.newWordCount ?? 0,
+  };
+  return {
+    advance, answer, begin, cancelStart, practiceMistakes, resumableSession, resume, summary,
+    exit: async () => { if (!launch.current) await exit(); },
+    datasetId: session?.datasetId,
+    collectionType: session?.collectionType,
+    complete: study?.question === null,
+    question: study?.question ?? null,
+    result: study?.result ?? null,
+  };
 }

@@ -148,9 +148,9 @@ function ListeningDemo() {
   return <ListeningView articles={articles} importPhase={null} onDelete={noOp} onError={noOp} onImport={noOp} onPause={noOp} onPlay={noOp} onRateChange={noOp} onResume={noOp} onSelect={setSelectedId} onStop={noOp} onTranslate={noOp} onVoiceChange={noOp} playback="idle" rate={100} selected={articles.find((article) => article.id === selectedId)} translating={false} voice="female" />;
 }
 
-export const Study: Story = { render: () => <Screen screen="study"><StudyView complete={false} onAnswer={async () => true} onExit={noOp} onNext={noOp} onPracticeMistakes={noOp} onSpeak={noOp} question={question} result={null} summary={{ answered: 0, correct: 0, wrong: 0, newWords: 0 }} title="Everyday English" /></Screen> };
+export const Study: Story = { render: () => <Screen screen="study"><StudyView complete={false} onAnswer={async () => true} onExit={noOp} onNext={noOp} onPracticeMistakes={noOp} onSpeak={noOp} question={question} result={null} summary={{ answered: question.answeredCount, correct: 5, wrong: 2, newWords: 3 }} title="Everyday English" /></Screen> };
 
-export const AnswerResult: Story = { render: () => <Screen screen="study"><StudyView complete={false} onAnswer={async () => true} onExit={noOp} onNext={() => { document.body.dataset.studyAdvanced = "true"; }} onPracticeMistakes={noOp} onSpeak={noOp} question={question} result={answer} summary={{ answered: 1, correct: 0, wrong: 1, newWords: 1 }} title="Everyday English" /></Screen> };
+export const AnswerResult: Story = { render: () => <Screen screen="study"><StudyView complete={false} onAnswer={async () => true} onExit={noOp} onNext={() => { document.body.dataset.studyAdvanced = "true"; }} onPracticeMistakes={noOp} onSpeak={noOp} question={question} result={answer} summary={{ answered: question.answeredCount + 1, correct: 5, wrong: 3, newWords: 4 }} title="Everyday English" /></Screen> };
 
 export const SessionSetup: Story = { render: () => <Screen screen="session"><SessionSetupView home={home} onCancel={noOp} onStart={noOp} /></Screen> };
 

@@ -1,10 +1,12 @@
 mod answer_history;
 mod articles;
 mod backup;
+mod backup_restore;
 mod backup_versions;
 mod dataset_order;
 mod datasets;
 mod distractor_index;
+mod history_stats;
 mod home;
 mod lexicon_adapter;
 mod lexicon_search;
@@ -14,6 +16,7 @@ mod notebook_edit;
 mod read_model;
 mod reading;
 mod reading_entry;
+mod review_event;
 mod schema;
 mod seed_upgrade;
 mod sense_write;
@@ -49,15 +52,19 @@ pub struct SqliteStore {
 
 impl SqliteStore {
     pub fn open(paths: &DatabasePaths) -> Result<Self, ApplicationError> {
+        let store = Self::open_databases(paths)?;
+        store.migrate_reading_entries()?;
+        Ok(store)
+    }
+
+    fn open_databases(paths: &DatabasePaths) -> Result<Self, ApplicationError> {
         let content = open_content(&paths.content)?;
-        let user = open_user(&paths.user)?;
-        let store = Self {
+        let user = open_user(&paths.user, &content)?;
+        Ok(Self {
             content: Mutex::new(content),
             user: Mutex::new(user),
             paths: paths.clone(),
-        };
-        store.migrate_reading_entries()?;
-        Ok(store)
+        })
     }
 
     fn content(&self) -> Result<MutexGuard<'_, Connection>, ApplicationError> {
@@ -199,11 +206,7 @@ pub(crate) fn migrate_content_schema(connection: &mut Connection) -> Result<(), 
                ON sync_change(entity_kind, entity_id, seq DESC);",
         )?;
         if !meta_exists || version.as_deref() != Some("4") {
-            transaction.execute(
-                "INSERT INTO sync_change(entity_kind, entity_id, operation, changed_at)
-                 SELECT 'dataset', id, 'upsert', updated_at FROM dataset WHERE preloaded = 0",
-                [],
-            )?;
+            bootstrap_content_changes(transaction)?;
         }
         transaction.execute_batch(
             "INSERT INTO schema_meta(key, value) VALUES ('version', '4')
@@ -213,7 +216,16 @@ pub(crate) fn migrate_content_schema(connection: &mut Connection) -> Result<(), 
     .map_err(database_error)
 }
 
-fn open_user(path: &Path) -> Result<Connection, ApplicationError> {
+fn bootstrap_content_changes(transaction: &rusqlite::Transaction<'_>) -> rusqlite::Result<()> {
+    transaction.execute(
+        "INSERT INTO sync_change(entity_kind, entity_id, operation, changed_at)
+         SELECT 'dataset', id, 'upsert', updated_at FROM dataset WHERE preloaded = 0",
+        [],
+    )?;
+    Ok(())
+}
+
+fn open_user(path: &Path, content: &Connection) -> Result<Connection, ApplicationError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|error| {
             ApplicationError::Infrastructure(format!("cannot create app data directory: {error}"))
@@ -227,7 +239,9 @@ fn open_user(path: &Path) -> Result<Connection, ApplicationError> {
             .backup(MAIN_DB, &backup, None)
             .map_err(database_error)?;
     }
-    if let Err(error) = prepare_user_connection(&mut connection) {
+    let setup = prepare_user_connection(&mut connection)
+        .and_then(|()| history_stats::upgrade(&mut connection, content).map_err(database_error));
+    if let Err(error) = setup {
         if existing {
             connection
                 .restore(MAIN_DB, &backup, None::<fn(_)>)

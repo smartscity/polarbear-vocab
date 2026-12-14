@@ -174,7 +174,7 @@ impl StudyPort for SqliteStore {
     ) -> Result<AnswerResultDto, ApplicationError> {
         let pending = self.pending_answer(collection_id, question_id)?;
         let (ordinal, sense_uid, dataset_id, collection_type) = pending;
-        let (question, detail) = {
+        let (question, detail, word_senses) = {
             let content = self.content()?;
             let question =
                 read_model::build_question(&content, collection_id, ordinal, &sense_uid, 0, 0)
@@ -183,17 +183,20 @@ impl StudyPort for SqliteStore {
             let detail = read_model::sense_detail(&content, &sense_uid)
                 .map_err(database_error)?
                 .ok_or_else(|| ApplicationError::NotFound(sense_uid.clone()))?;
-            (question, detail)
+            let word_senses =
+                read_model::word_senses(&content, &sense_uid).map_err(database_error)?;
+            (question, detail, word_senses)
         };
-        if !question
+        let selected = question
             .options
             .iter()
-            .any(|option| option.option_id == selected_option_id)
-        {
-            return Err(ApplicationError::InvalidInput(
-                "selected option is not part of the question".to_owned(),
-            ));
-        }
+            .find(|option| option.option_id == selected_option_id)
+            .ok_or_else(|| {
+                ApplicationError::InvalidInput(
+                    "selected option is not part of the question".to_owned(),
+                )
+            })?;
+        // Both self-assessment choices refer to the same sense, with distinct option IDs.
         let correct = selected_option_id == sense_uid;
         let was_new = answer_history::record_answer(
             self,
@@ -203,7 +206,8 @@ impl StudyPort for SqliteStore {
                 sense_uid: &sense_uid,
                 dataset_id: dataset_id.as_deref(),
                 collection_type: &collection_type,
-                selected_option_id,
+                selected_sense_uid: &selected.sense_uid,
+                word_senses: &word_senses,
                 latency_ms,
                 correct,
                 options_json: serde_json::to_string(&question.options)
@@ -214,7 +218,7 @@ impl StudyPort for SqliteStore {
             correct,
             was_new,
             correct_sense_uid: sense_uid,
-            selected_sense_uid: selected_option_id.to_owned(),
+            selected_sense_uid: selected.sense_uid.clone(),
             lemma: detail.lemma,
             ipa: detail.ipa,
             zh_gloss: detail.zh_gloss,
@@ -259,7 +263,7 @@ impl SqliteStore {
     pub(crate) fn load_progress(&self) -> Result<HashMap<String, WordProgress>, ApplicationError> {
         let word_by_sense = {
             let content = self.content()?;
-            read_model::sense_word_uids(&content).map_err(database_error)?
+            read_model::sense_lemmas(&content).map_err(database_error)?
         };
         let user = self.user()?;
         let mut statement = user
@@ -289,19 +293,16 @@ impl SqliteStore {
             .map_err(database_error)?;
         let mut progress_by_word = HashMap::new();
         for (sense_uid, progress) in stats {
-            let Some(word_uid) = word_by_sense.get(&sense_uid) else {
+            let Some(lemma) = word_by_sense.get(&sense_uid) else {
                 continue;
             };
-            merge_progress(
-                progress_by_word.entry(word_uid.clone()).or_default(),
-                progress,
-            );
+            merge_progress(progress_by_word.entry(lemma.clone()).or_default(), progress);
         }
         Ok(word_by_sense
             .into_iter()
-            .filter_map(|(sense_uid, word_uid)| {
+            .filter_map(|(sense_uid, lemma)| {
                 progress_by_word
-                    .get(&word_uid)
+                    .get(&lemma)
                     .cloned()
                     .map(|value| (sense_uid, value))
             })

@@ -7,7 +7,7 @@ import { useI18n } from "../../lib/i18n";
 
 interface MistakesViewProps {
   datasetName: string;
-  words: WrongWord[];
+  words: WrongWord[] | null;
   minimum: number;
   lastWrongOnly: boolean;
   onPractice: () => void;
@@ -27,8 +27,10 @@ export function MistakesView(props: MistakesViewProps) {
     <section className="mistakes-page">
       <PageHeader eyebrow={props.datasetName} title={t("nav.mistakes")} />
       <MistakeFilter lastWrongOnly={props.lastWrongOnly} minimum={props.minimum} onChange={props.onFilter} options={options} />
-      {props.words.length === 0 ? <EmptyState>{t("mistakes.empty")}</EmptyState> : <WordList words={props.words} />}
-      <Button className="practice-button" disabled={props.words.length === 0} onClick={props.onPractice} variant="primary">{t("mistakes.practice")}</Button>
+      {props.words?.length ? <WordList words={props.words} /> : (
+        <EmptyState>{t(props.words ? "mistakes.empty" : "common.loading")}</EmptyState>
+      )}
+      <Button className="practice-button" disabled={!props.words?.length} onClick={props.onPractice} variant="primary">{t("mistakes.practice")}</Button>
     </section>
   );
 }

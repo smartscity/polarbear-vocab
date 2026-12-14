@@ -4,10 +4,11 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
 use crate::sync_models::{
-    ApplyCounts, SyncArticle, SyncCursor, SyncManifest, SyncReviewEvent, SyncVocabulary,
-    UserSyncPayload,
+    ApplyCounts, SyncArticle, SyncCursor, SyncReviewEvent, SyncVocabulary, UserSyncPayload,
 };
-use crate::{database_error, schema, sync_peer};
+use crate::{
+    database_error, history_stats, review_event, schema, sync_archive::SyncPackage, sync_peer,
+};
 
 pub fn export(
     connection: &Connection,
@@ -18,21 +19,19 @@ pub fn export(
         review_events: export_review_events(connection, base_cursor)?,
         vocabulary: export_vocabulary(connection, base_cursor)?,
     };
-    let cursor = connection
-        .query_row("SELECT COALESCE(MAX(seq), 0) FROM sync_change", [], |row| {
-            row.get(0)
-        })
-        .map_err(database_error)?;
+    let cursor = crate::sync::maximum_cursor(connection)?;
     Ok((payload, cursor))
 }
 
 pub fn apply(
+    content: &Connection,
     connection: &mut Connection,
-    payload: &UserSyncPayload,
-    manifest: &SyncManifest,
+    package: &SyncPackage,
     acknowledged: SyncCursor,
 ) -> Result<ApplyCounts, ApplicationError> {
     schema::in_immediate_transaction(connection, |transaction| {
+        let payload = &package.user;
+        let manifest = &package.manifest;
         let mut counts = ApplyCounts::default();
         for article in &payload.articles {
             if article_conflicts(transaction, article, acknowledged.user)? {
@@ -44,13 +43,14 @@ pub fn apply(
             counts.articles += 1;
         }
         for vocabulary in &payload.vocabulary {
-            apply_vocabulary(transaction, vocabulary)?;
+            apply_vocabulary(transaction, vocabulary, acknowledged.user)?;
         }
         for event in &payload.review_events {
-            counts.review_events += u32::from(apply_review_event(transaction, event)?);
+            counts.review_events += u32::from(review_event::merge(transaction, event)?);
         }
-        if counts.review_events > 0 {
-            rebuild_statistics(transaction)?;
+        // A newly arrived dataset can resolve previously unknown answer identities.
+        if counts.review_events > 0 || !package.content.datasets.is_empty() {
+            history_stats::rebuild_statistics(transaction, content)?;
         }
         sync_peer::finish_import(
             transaction,
@@ -273,7 +273,23 @@ fn apply_article(transaction: &Transaction<'_>, article: &SyncArticle) -> rusqli
 fn apply_vocabulary(
     transaction: &Transaction<'_>,
     vocabulary: &SyncVocabulary,
+    acknowledged: i64,
 ) -> rusqlite::Result<()> {
+    let pending: Option<String> = transaction
+        .prepare_cached(
+            "SELECT operation FROM sync_change
+         WHERE entity_kind='vocabulary' AND entity_id=?1 AND seq>?2
+         ORDER BY seq DESC LIMIT 1",
+        )?
+        .query_row(params![vocabulary.sense_uid, acknowledged], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    // A concurrent explicit save beats a removal. Once the save has been seen,
+    // a later removal is authoritative. Never echo a losing tombstone as a fresh edit.
+    if vocabulary.deleted && pending.as_deref() == Some("upsert") {
+        return Ok(());
+    }
     if vocabulary.deleted {
         transaction.execute(
             "DELETE FROM my_vocabulary WHERE sense_uid = ?1",
@@ -285,83 +301,16 @@ fn apply_vocabulary(
              ON CONFLICT(sense_uid) DO UPDATE SET added_at = MIN(added_at, excluded.added_at)",
             params![vocabulary.sense_uid, vocabulary.added_at],
         )?;
+        if pending.as_deref() == Some("delete") {
+            sync_peer::record_local_change(
+                transaction,
+                "vocabulary",
+                &vocabulary.sense_uid,
+                vocabulary.changed_at,
+            )?;
+        }
     }
     Ok(())
-}
-
-fn apply_review_event(
-    transaction: &Transaction<'_>,
-    event: &SyncReviewEvent,
-) -> rusqlite::Result<bool> {
-    transaction.execute(
-        "INSERT OR IGNORE INTO study_session(
-           id, dataset_id, collection_type, collection_spec_json, started_at, ended_at
-         ) VALUES (?1, ?2, ?3, '{}', ?4, ?4)",
-        params![
-            event.session_id,
-            event.dataset_id,
-            event.collection_type,
-            event.answered_at
-        ],
-    )?;
-    let inserted = transaction.execute(
-        "INSERT OR IGNORE INTO review_event(
-           id, session_id, dataset_id, sense_uid, collection_type, answered_at,
-           correct, selected_sense_uid, latency_ms, options_json
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        params![
-            event.id,
-            event.session_id,
-            event.dataset_id,
-            event.sense_uid,
-            event.collection_type,
-            event.answered_at,
-            event.correct,
-            event.selected_sense_uid,
-            event.latency_ms,
-            event.options_json
-        ],
-    )?;
-    Ok(inserted > 0)
-}
-
-fn rebuild_statistics(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
-    transaction.execute_batch(
-        "DELETE FROM word_stat;
-         INSERT INTO word_stat(
-           sense_uid, attempt_count, correct_count, wrong_count, last_result,
-           first_answered_at, last_answered_at, last_correct_at, last_wrong_at
-         ) SELECT event.sense_uid, COUNT(*), SUM(event.correct), SUM(NOT event.correct),
-           (SELECT CASE WHEN latest.correct = 1 THEN 'correct' ELSE 'wrong' END
-            FROM review_event latest WHERE latest.sense_uid = event.sense_uid
-            ORDER BY latest.answered_at DESC, latest.id DESC LIMIT 1),
-           MIN(event.answered_at), MAX(event.answered_at),
-           MAX(CASE WHEN event.correct = 1 THEN event.answered_at END),
-           MAX(CASE WHEN event.correct = 0 THEN event.answered_at END)
-         FROM review_event event GROUP BY event.sense_uid;
-         DELETE FROM daily_stat;
-         INSERT INTO daily_stat(
-           local_date, attempt_count, correct_count, wrong_count,
-           unique_word_count, last_activity_at
-         ) SELECT date(answered_at / 1000, 'unixepoch', 'localtime'), COUNT(*),
-           SUM(correct), SUM(NOT correct), COUNT(DISTINCT sense_uid), MAX(answered_at)
-         FROM review_event GROUP BY date(answered_at / 1000, 'unixepoch', 'localtime');
-         WITH attempts AS (
-           SELECT session_id, correct,
-             ROW_NUMBER() OVER (PARTITION BY sense_uid ORDER BY answered_at, id) AS ordinal
-           FROM review_event
-         ), totals AS (
-           SELECT session_id, COUNT(*) AS attempts, SUM(correct) AS correct,
-             SUM(ordinal = 1) AS new_words
-           FROM attempts GROUP BY session_id
-         )
-         UPDATE study_session SET
-           attempt_count = totals.attempts,
-           correct_count = totals.correct,
-           wrong_count = totals.attempts - totals.correct,
-           new_word_count = totals.new_words
-         FROM totals WHERE study_session.id = totals.session_id;",
-    )
 }
 
 fn deleted_article(id: String, revision: i64) -> SyncArticle {

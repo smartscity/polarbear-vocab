@@ -10,7 +10,7 @@ pub fn export(
     connection: &Connection,
     base_cursor: i64,
 ) -> Result<(ContentSyncPayload, i64), ApplicationError> {
-    let cursor = maximum_cursor(connection)?;
+    let cursor = crate::sync::maximum_cursor(connection)?;
     let changes = pending_changes(connection, base_cursor).map_err(database_error)?;
     let mut payload = ContentSyncPayload::default();
     for (id, operation, revision) in changes {
@@ -85,14 +85,6 @@ fn pending_changes(
         }
     }
     Ok(changes)
-}
-
-fn maximum_cursor(connection: &Connection) -> Result<i64, ApplicationError> {
-    connection
-        .query_row("SELECT COALESCE(MAX(seq), 0) FROM sync_change", [], |row| {
-            row.get(0)
-        })
-        .map_err(database_error)
 }
 
 fn dataset_snapshot(
@@ -251,19 +243,24 @@ fn apply_dataset(transaction: &Transaction<'_>, dataset: &SyncDataset) -> rusqli
         [&dataset.id],
     )?;
     let source_id = sense_write::ensure_import_source(transaction)?;
+    let mut foreign_source = transaction
+        .prepare_cached("SELECT EXISTS(SELECT 1 FROM sense WHERE uid = ?1 AND source_id <> ?2)")?;
+    let mut refreshed = Vec::new();
     for (sequence, entry) in dataset.entries.iter().enumerate() {
-        sense_write::upsert_sense(transaction, entry, source_id)?;
+        // A snapshot references existing bundled and locally authored reading entries.
+        // Renaming it on another device must not transfer ownership of those senses.
+        let local: bool =
+            foreign_source.query_row(params![entry.sense_uid, source_id], |r| r.get(0))?;
+        if !local {
+            sense_write::upsert_sense(transaction, entry, source_id)?;
+            refreshed.push(entry.sense_uid.clone());
+        }
         transaction.execute(
             "INSERT INTO dataset_item(dataset_id, sense_uid, sequence) VALUES (?1, ?2, ?3)",
             params![dataset.id, entry.sense_uid, sequence as u32],
         )?;
     }
-    let uids: Vec<String> = dataset
-        .entries
-        .iter()
-        .map(|entry| entry.sense_uid.clone())
-        .collect();
-    distractor_index::refresh_for(transaction, &uids)
+    distractor_index::refresh_for(transaction, &refreshed)
 }
 
 fn deleted_dataset(id: String, revision: i64) -> SyncDataset {
