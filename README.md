@@ -6,7 +6,7 @@ The macOS-first app uses a Tauri 2 shell, React/TypeScript UI, and reusable Rust
 
 Current capabilities include preloaded and user-named datasets, My Vocabulary dataset snapshots, transactional CSV import, four-choice quizzes, correct and mistake collections, 30-day statistics, built-in spoken-English listening packs, imported article listening with native offline speech, macOS menu-bar Services, adaptive compact/medium/wide layouts, light and dark themes, and immediate English/Simplified Chinese UI switching. It deliberately has no scheduler and no remote dataset source.
 
-See the [issue and fix tracker](docs/issue-tracker.md) for released fixes, local regression results and outstanding device checks.
+See the [issue and fix tracker](docs/issue-tracker.md) for fixes shipped in [v0.3.4](https://github.com/smartscity/polarbear-vocab/releases/tag/v0.3.4), verification results and outstanding device checks.
 
 ## Architecture
 

@@ -1,10 +1,10 @@
 # Issue and fix tracker
 
-Reviewed on 2026-12-15. The public macOS release is [v0.3.3](https://github.com/smartscity/polarbear-vocab/releases/tag/v0.3.3). The follow-up review started at [e381cb7](https://github.com/smartscity/polarbear-vocab/commit/e381cb75d20bca73ff8e9e1847244153270a208f). GitHub had no open issue tickets at review time. The IDs below belong to this document.
+Updated on 2026-12-15. All 21 tracked issue groups have shipped. [v0.3.4](https://github.com/smartscity/polarbear-vocab/releases/tag/v0.3.4) includes V01–V06 from v0.3.3 and the 15 follow-up fixes. The IDs below belong to this document. See [remaining verification](#verification-still-open) for hardware and interruption coverage.
 
-## V07–V21 · fixed and verified locally · unreleased
+## V07–V21 · released in v0.3.4
 
-Fix commit `da39e8b81ec92b4b3ca9f0fc536fba085a3a7bed`. Each row groups symptoms with a common fix. The downloadable v0.3.3 binaries predate these changes.
+The [fix commit](https://github.com/smartscity/polarbear-vocab/commit/da39e8b81ec92b4b3ca9f0fc536fba085a3a7bed) shipped in the [tagged build](https://github.com/smartscity/polarbear-vocab/commit/c137ac7d65348e945b3cdb5bcabce3cbe86bfc28). Each row groups symptoms with a common fix.
 
 | Local check | Result on 2026-12-15 |
 | --- | --- |
@@ -12,7 +12,16 @@ Fix commit `da39e8b81ec92b4b3ca9f0fc536fba085a3a7bed`. Each row groups symptoms 
 | [Full seed migration](../crates/storage-sqlite/tests/migration_flow.rs) | Passed separately with `data/generated/content.db`. This test is ignored by default. |
 | [Browser suite](../tests/visual/screens.spec.ts) | Passed 105 of 105 against a fresh static Storybook build after dev-server timeouts. Two workers, 120-second test timeout, original screenshot baselines and accessibility thresholds. |
 
-The tests used temporary SQLite stores, generated archives and a simulated Tauri command boundary. No real learner database was modified. No new release build, signing, notarization or publication was performed for this commit.
+The [tag workflow](https://github.com/smartscity/polarbear-vocab/actions/runs/49362516598) passed all three jobs, including 45 frontend tests, 105 browser tests and 103 Linux Rust tests. The additional local Rust test covers Apple voice locales. The packaged database matched the local build with 17,086 senses and 30,486 memberships across six preloaded datasets.
+
+On an Intel Mac, the signed v0.3.3 and v0.3.4 applications ran in an isolated home. The upgrade preserved every field of two synthetic answers for different senses of the same spelling. The new-word and daily unique counts both changed from two to one. Removing, retrying, restarting and explicitly saving again preserved three reading sources and four request receipts. Both databases passed integrity and foreign-key checks. No personal learning data was accessed.
+
+Apple accepted the signed app (`edae1c82-0781-4070-907e-1a195647d8fc`) and DMG (`fa4f4d24-b035-45b1-b02e-6620041dcb74`). Both reports matched the respective submission hashes. GitHub marked v0.3.4 as Latest on 2026-12-15 at 03:18 Singapore time. Anonymous downloads of the DMG, ZIP and [checksum file](https://github.com/smartscity/polarbear-vocab/releases/download/v0.3.4/SHA256-macOS.txt) matched GitHub metadata and the local files. The DMG and both app copies passed strict code signing, stapler and Gatekeeper checks. The executables matched and contained arm64 and x86_64 slices.
+
+| Public asset | SHA-256 |
+| --- | --- |
+| [DMG](https://github.com/smartscity/polarbear-vocab/releases/download/v0.3.4/Polarbear-Vocab-0.3.4-macOS-universal.dmg) | `e7dd546df5b0eb7ff9035edfb455339d9ab3dfa9d1f35ed58d5a13c8d4325d3e` |
+| [App ZIP](https://github.com/smartscity/polarbear-vocab/releases/download/v0.3.4/Polarbear-Vocab-0.3.4-macOS-universal.app.zip) | `88a0bed60b5d6ea2b0b85e9009b7f934c182fd2a8630576d3f3cd83545318aec` |
 
 | ID | Impact | Fix and regression evidence |
 | --- | --- | --- |
@@ -52,7 +61,7 @@ The [release workflow](https://github.com/smartscity/polarbear-vocab/actions/run
 | Scope | What remains to verify |
 | --- | --- |
 | Apple hardware | Launch on a physical Apple silicon Mac and exchange files with a physical iPhone. The release smoke test ran on Intel. |
-| Upgrade | Verify an in-place upgrade of an existing installation. Previous smoke tests used an isolated home and a bundled seed. |
+| Upgrade | Verify an in-place upgrade of an existing user installation. The signed v0.3.3 to v0.3.4 test used an isolated home with synthetic history. |
 | Interruption | Test power loss between database writes. Current regression tests exercise reported errors and rollback while the process is alive. |
 
 [Mobile reading transfer](mobile-reading-transfer.md) commits individual records. A conflict later in the batch can leave earlier successes in place. Retry the file after resolving the conflict. This behavior is separate from whole-package device sync.
