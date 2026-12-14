@@ -3,17 +3,7 @@ set -euo pipefail
 
 tag=${1:?Release tag}
 dir=${2:?Path to the extracted macOS-signing-candidate artifact}
-[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-[[ "$(git rev-parse "$tag^{commit}")" == "$(cat "$dir/commit.txt")" ]]
-[[ "$(git rev-parse HEAD)" == "$(cat "$dir/commit.txt")" ]]
-run=$(cat "$dir/run.txt")
-[[ "$run" =~ ^[0-9]+$ ]]
-gate=$(gh run view "$run" --repo smartscity/polarbear-vocab \
-  --json workflowName,headSha,conclusion,event --jq '[.workflowName,.headSha,.conclusion,.event] | join("/")')
-[[ "$gate" == "Release Gates/$(git rev-parse HEAD)/success/push" ]] || {
-  echo "A successful Release Gates run for the tagged commit is required." >&2
-  exit 1
-}
+node "$(dirname "$0")/verify-release-run.mjs" "$tag" "$dir"
 (cd "$dir" && shasum -a 256 -c SHA256.txt)
 [[ "${APPLE_TEAM_ID:?}" =~ ^[A-Z0-9]{10}$ ]]
 [[ "${APPLE_SIGNING_IDENTITY:?}" == "Developer ID Application: "*"($APPLE_TEAM_ID)" ]]
@@ -25,7 +15,12 @@ notarize="$(dirname "$0")/notarize-macos.sh"
 
 sign() {
   local target=$1
-  codesign --keychain "${SIGNING_KEYCHAIN:?}" --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "${@:2}" "$target"
+  for attempt in 1 2 3; do
+    if codesign --keychain "${SIGNING_KEYCHAIN:?}" --force --timestamp=http://timestamp.apple.com/ts01 \
+        --sign "$APPLE_SIGNING_IDENTITY" "${@:2}" "$target"; then break; fi
+    [[ "$attempt" != 3 ]] || return 1
+    sleep 4
+  done
   codesign --verify --deep --strict "$target"
   local info
   info=$(codesign -dv --verbose=4 "$target" 2>&1)
@@ -52,6 +47,11 @@ if [[ ! -f "$dmg" ]]; then
   [[ -L "$dir/staging/Applications" ]] || ln -s /Applications "$dir/staging/Applications"
   hdiutil create -volname "Polarbear Vocab" -srcfolder "$dir/staging" -fs HFS+ -format UDZO "$dmg"
   sign "$dmg"
+fi
+codesign --verify --strict "$dmg"
+if [[ "${3:-}" == "--stage-dmg" ]]; then
+  echo "Signed DMG staged for submission. Do not publish before notarization."
+  exit 0
 fi
 if ! xcrun stapler validate "$dmg" >/dev/null 2>&1; then
   bash "$notarize" "$dmg" "$dmg" "$dir/dmg.receipt"
